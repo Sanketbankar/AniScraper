@@ -1,0 +1,78 @@
+const axios   = require("axios");
+const cheerio = require("cheerio");
+
+const BASE_URL = "https://anikototv.to";
+
+const BASE_HEADERS = {
+    "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/137.0.0.0 Safari/537.36",
+    Accept:
+        "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    Referer: `${BASE_URL}/`,
+};
+
+const get = (url) =>
+    axios.get(url, { headers: BASE_HEADERS, timeout: 15000 });
+
+// --- Helpers ---
+
+const extractAnimeId = (url = "") => {
+    const match = url.match(/\/watch\/([^/]+)/);
+    return match ? match[1] : "";
+};
+
+// --- Main ---
+
+const getSearchSuggestion = async (query = "") => {
+    try {
+        if (!query.trim()) {
+            return { success: true, data: { suggestions: [] } };
+        }
+
+        // Use the filter page — /ajax/search requires a CSRF session the scraper can't provide
+        const url = `${BASE_URL}/filter?keyword=${encodeURIComponent(query)}&type=&sort=default`;
+        const { data: html } = await get(url);
+        const $ = cheerio.load(html);
+
+        // Same card structure as getSearchResults — #list-items .item
+        const suggestions = $("#list-items .item")
+            .slice(0, 5)
+            .map((_, el) => {
+                const item    = $(el);
+                const posterA = item.find(".ani.poster a").first();
+                const href    = posterA.attr("href") || "";
+                const nameEl  = item.find("a.name.d-title");
+
+                // moreInfo: [aired/date, type, duration] from .m-item spans
+                // m-item[0] = sub/dub count, m-item[1] = eps + type label, m-item[2] = rating
+                // The .meta .m-item structure: span (value) + label (text)
+                const moreInfo = [];
+                item.find(".meta .m-item").each((_, mi) => {
+                    const label = $(mi).find("label").text().replace(/\s+/g, " ").trim();
+                    const val   = $(mi).find("span").text().trim();
+                    if (label && val) moreInfo.push(`${val} ${label}`.trim());
+                });
+
+                return {
+                    id:       extractAnimeId(href),
+                    name:     nameEl.text().trim(),
+                    jname:    nameEl.attr("data-jp") || "",
+                    poster:   posterA.find("img").attr("src") || "",
+                    moreInfo,
+                };
+            })
+            .get()
+            .filter((s) => s.id);
+
+        return {
+            success: true,
+            data: { suggestions },
+        };
+    } catch (error) {
+        console.error(error);
+        return { success: false, message: error.message };
+    }
+};
+
+module.exports = getSearchSuggestion;
