@@ -19,7 +19,8 @@ const cors = require("cors");
 const app = express();
 const allowedOrigins = [
   "https://yoanime.me",
-  "https://www.yoanime.me"
+  "https://www.yoanime.me",
+  "https://yoanime2.vercel.app"
 ];
 
 app.use(cors({
@@ -34,6 +35,24 @@ app.use(cors({
     return callback(new Error("Not allowed by CORS"));
   }
 }));
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+
+  if (
+    process.env.NODE_ENV === "production" &&
+    origin &&
+    !allowedOrigins.includes(origin)
+  ) {
+    return res.status(403).json({
+      success: false,
+      message: "Forbidden"
+    });
+  }
+
+  next();
+});
+
 const PORT = 3000;
 
 app.get("/api/home", async (req, res) => {
