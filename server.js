@@ -1,7 +1,5 @@
 const express = require("express");
 const getSpotlightAnimes = require("./homePage/homePage");
-const axios = require("axios");
-const HttpsProxyAgent = require("https-proxy-agent");
 const getAzList = require("./azList/azList");
 const getAnimeEpisodes = require("./episodes/episodes");
 const getAnimeQtip = require("./qtip/qtip");
