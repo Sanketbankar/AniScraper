@@ -196,22 +196,42 @@ const fetchWithMirrorFallback = async (urlBuilder, headersBuilder, label, timeou
 // Step 1 — Fetch all servers via local endpoint
 // ─────────────────────────────────────────────────────────────────────────────
 
+// const fetchAllServers = async (animeEpisodeId) => {
+//     const cacheKey = `servers:${animeEpisodeId}`;
+//     const cached = cacheGet(cache.servers, cacheKey);
+//     if (cached) { console.log("[cache] servers hit:", cacheKey); return cached; }
+
+//     const url = `http://localhost:${LOCAL_PORT}/api/episode/servers?animeEpisodeId=${encodeURIComponent(animeEpisodeId)}`;
+//     console.log("[fetchAllServers]", url);
+
+//     let data;
+//     try {
+//         ({ data } = await httpGet(url, {}, 15000));
+//     } catch (err) {
+//         throw new Error(`Local servers endpoint unreachable: ${err.message}`);
+//     }
+
+//     console.log("[fetchAllServers] response:", JSON.stringify(data).slice(0, 300));
+
+//     const serversMap = data?.data?.servers;
+//     if (!serversMap || typeof serversMap !== "object" || Array.isArray(serversMap))
+//         throw new Error(`Unexpected servers response: ${JSON.stringify(data).slice(0, 200)}`);
+
+//     cacheSet(cache.servers, cacheKey, serversMap, TTL.SERVERS);
+//     return serversMap;
+// };
+
+
+const getEpisodeServers = require("../episodeServers/episodeServers");
+
 const fetchAllServers = async (animeEpisodeId) => {
     const cacheKey = `servers:${animeEpisodeId}`;
     const cached = cacheGet(cache.servers, cacheKey);
     if (cached) { console.log("[cache] servers hit:", cacheKey); return cached; }
 
-    const url = `http://localhost:${LOCAL_PORT}/api/episode/servers?animeEpisodeId=${encodeURIComponent(animeEpisodeId)}`;
-    console.log("[fetchAllServers]", url);
+    console.log("[fetchAllServers] calling getEpisodeServers directly:", animeEpisodeId);
 
-    let data;
-    try {
-        ({ data } = await httpGet(url, {}, 15000));
-    } catch (err) {
-        throw new Error(`Local servers endpoint unreachable: ${err.message}`);
-    }
-
-    console.log("[fetchAllServers] response:", JSON.stringify(data).slice(0, 300));
+    const data = await getEpisodeServers(animeEpisodeId);
 
     const serversMap = data?.data?.servers;
     if (!serversMap || typeof serversMap !== "object" || Array.isArray(serversMap))
