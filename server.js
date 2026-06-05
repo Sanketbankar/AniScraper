@@ -3,14 +3,14 @@ const getSpotlightAnimes = require("./homePage/homePage");
 const getAzList = require("./azList/azList");
 const getAnimeEpisodes = require("./episodes/episodes");
 const getAnimeQtip = require("./qtip/qtip");
-const getAnimeInfo = require("./animeInfo/animeInfo");
+const getAnimeInfo = require("./anime/anime");
 const getSearchResults = require("./search/search");
-const getSearchSuggestion = require("./searchSuggestion/searchSuggestion");
+const getSearchSuggestion = require("./suggestions/suggestions");
 const getProducerAnimes = require("./producer/producer");
 const getGenreAnimes = require("./genre/genre");
 const getCategoryAnimes = require("./category/category");
 const getSchedule = require("./schedule/schedule");
-const getNextEpisodeSchedule = require("./nextEpisodeSchedule/nextEpisodeSchedule");
+const getNextEpisodeSchedule = require("./nextEpisode/nextEpisode");
 const getEpisodeServers = require("./episodeServers/episodeServers");
 const getEpisodeSources = require("./episodeSources/episodeSources");
 
