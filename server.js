@@ -20,7 +20,9 @@ const app = express();
 const allowedOrigins = [
   "https://yoanime.me",
   "https://www.yoanime.me",
-  "https://yoanime2.vercel.app"
+  "https://yoanime2.vercel.app",
+  "http://localhost:3000",
+  "http://localhost:3001"
 ];
 
 app.use(cors({
