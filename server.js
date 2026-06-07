@@ -257,27 +257,33 @@ app.get("/api/episode/servers", async (req, res) => {
   }
 });
 
-app.get("/api/episode/sources", async (req, res) => {
-    try {
-        const { animeEpisodeId, server, category } = req.query;
+// app.get("/api/episode/sources", async (req, res) => {
+//     try {
+//         const { animeEpisodeId, server, category } = req.query;
  
-        if (!animeEpisodeId) {
-            return res.status(400).json({
-                success: false,
-                message: "animeEpisodeId is required. Format: anime-slug/ep-{number}",
-            });
-        }
+//         if (!animeEpisodeId) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: "animeEpisodeId is required. Format: anime-slug/ep-{number}",
+//             });
+//         }
  
-        const result = await getEpisodeSources(
-            animeEpisodeId,
-            server   || null,
-            category || "sub"
-        );
+//         const result = await getEpisodeSources(
+//             animeEpisodeId,
+//             server   || null,
+//             category || "sub"
+//         );
  
-        res.json(result);
-    } catch (err) {
-        res.status(500).json({ success: false, message: err.message });
-    }
+//         res.json(result);
+//     } catch (err) {
+//         res.status(500).json({ success: false, message: err.message });
+//     }
+// });
+
+app.get('/api/episode/sources', async (req, res) => {
+    const { animeEpisodeId, server, category } = req.query; // ✅ read category
+    const result = await getEpisodeSources(animeEpisodeId, server || null, category || null);
+    res.json(result);
 });
 
 if (process.env.NODE_ENV !== "production") {

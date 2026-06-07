@@ -394,28 +394,66 @@ const fetchStreamSources = async (
  * @param {string}      animeEpisodeId  "anime-slug/ep-N"
  * @param {string|null} server          Server name e.g. "VidCloud-1" (null = first available)
  */
-const getEpisodeSources = async (animeEpisodeId, server = null) => {
+// const getEpisodeSources = async (animeEpisodeId, server = null) => {
+//     try {
+//         // 1. Fetch all servers across all categories
+//         const serversMap = await fetchAllServers(animeEpisodeId);
+//         const allServers = flattenServers(serversMap);
+
+//         if (!allServers.length)
+//             return { success: false, message: "No servers available for this episode" };
+
+//         // 2. Select target server by name (case-insensitive, searches all categories)
+//         let targetServer;
+//         if (server) {
+//             targetServer = allServers.find(
+//                 s => s.serverName?.toLowerCase() === server.toLowerCase()
+//             );
+//             if (!targetServer) {
+//                 console.warn(`[getEpisodeSources] server "${server}" not found — using first available`);
+//                 targetServer = allServers[0];
+//             }
+//         } else {
+//             targetServer = allServers[0];
+//         }
+
+
+// Change the function signature to accept category
+const getEpisodeSources = async (animeEpisodeId, server = null, category = null) => {
     try {
-        // 1. Fetch all servers across all categories
         const serversMap = await fetchAllServers(animeEpisodeId);
         const allServers = flattenServers(serversMap);
 
         if (!allServers.length)
             return { success: false, message: "No servers available for this episode" };
 
-        // 2. Select target server by name (case-insensitive, searches all categories)
+        // ✅ Match on BOTH serverName AND category
         let targetServer;
         if (server) {
             targetServer = allServers.find(
                 s => s.serverName?.toLowerCase() === server.toLowerCase()
+                  && (!category || s.category?.toLowerCase() === category.toLowerCase())
             );
+            // fallback: name only if category match fails
+            if (!targetServer) {
+                targetServer = allServers.find(
+                    s => s.serverName?.toLowerCase() === server.toLowerCase()
+                );
+            }
             if (!targetServer) {
                 console.warn(`[getEpisodeSources] server "${server}" not found — using first available`);
                 targetServer = allServers[0];
             }
         } else {
-            targetServer = allServers[0];
+            // No server specified — pick first server of the requested category
+            targetServer = category
+                ? (allServers.find(s => s.category?.toLowerCase() === category.toLowerCase()) ?? allServers[0])
+                : allServers[0];
         }
+        // rest stays the same...
+
+
+        
 
         if (!targetServer?.linkId)
             return { success: false, message: `Server "${targetServer?.serverName}" has no linkId` };
