@@ -84,9 +84,9 @@ const flattenServers = (serversMap) => {
     for (const [category, entries] of Object.entries(serversMap)) {
 
         // Only keep sub and dub
-        if (!["sub", "dub"].includes(category.toLowerCase())) {
-            continue;
-        }
+        // if (!["sub", "dub"].includes(category.toLowerCase())) {
+        //     continue;
+        // }
 
         if (!Array.isArray(entries)) continue;
 
