@@ -27,6 +27,31 @@ const getCfg = (html) => {
     return m ? m[1] : null;
 };
 
+const extractNextEpisodeSchedule = ($) => {
+    const alertEl = $("div.alert.next-episode");
+    if (!alertEl.length) return null;
+
+    const countdownEl = alertEl.find("span.count-down");
+    const targetRaw = countdownEl.attr("data-target"); // unix seconds
+    if (!targetRaw) return null;
+
+    const fullText = alertEl
+        .clone()
+        .find("button, i")
+        .remove()
+        .end()
+        .text()
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const dateLabelMatch = fullText.match(/arrive on ([\d/]+\s+\d{1,2}:\d{2}\s*[AP]M\s*GMT)/i);
+
+    return {
+        targetTimestamp: parseInt(targetRaw, 10),
+        label: dateLabelMatch ? dateLabelMatch[1] : null,
+    };
+};
+
 const vrfEncrypt = (cfg, plaintext) => {
     const raw = Buffer.from(cfg, "base64");
     const key = raw.slice(0, 32);
@@ -64,6 +89,7 @@ const getEpisodeServers = async (animeEpisodeId) => {
         const $page = cheerio.load(pageHtml);
         const animeNumericId = $page("#watch-main").attr("data-id");
         const cfg = getCfg(pageHtml);
+        const nextEpisodeSchedule = extractNextEpisodeSchedule($page);
 
         if (!animeNumericId) throw new Error("animeNumericId not found");
         if (!cfg) throw new Error("__cfg not found");
@@ -384,6 +410,7 @@ const getEpisodeServers = async (animeEpisodeId) => {
                     animeId,
                     episode: Number(episodeNumber),
                 },
+                nextEpisodeSchedule,
                 servers: result.map(group => ({
                     category: group.category,
                     servers: group.servers.map(server => ({

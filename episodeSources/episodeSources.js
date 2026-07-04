@@ -768,6 +768,7 @@ const fetchAllServers = async (animeEpisodeId) => {
 
     const data = await getEpisodeServers(animeEpisodeId);
     const serversMap = data?.data?.servers;
+    const nextEpisodeSchedule = data?.data?.nextEpisodeSchedule ?? null;
 
     const isValidObject = serversMap && typeof serversMap === "object" && !Array.isArray(serversMap);
     const isValidArray = Array.isArray(serversMap);
@@ -775,8 +776,9 @@ const fetchAllServers = async (animeEpisodeId) => {
     if (!isValidObject && !isValidArray)
         throw new Error(`Unexpected servers response: ${JSON.stringify(data).slice(0, 200)}`);
 
-    cacheSet(cache.servers, cacheKey, serversMap, TTL.SERVERS);
-    return serversMap;
+    const result = { serversMap, nextEpisodeSchedule };
+    cacheSet(cache.servers, cacheKey, result, TTL.SERVERS);
+    return result;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -900,7 +902,7 @@ const fetchStreamSources = async (streamPageUrl, realId) => {
 const getEpisodeSources = async (animeEpisodeId, server = null, category = null) => {
     try {
         // 1. Fetch all servers across all categories
-        const serversMap = await fetchAllServers(animeEpisodeId);
+        const { serversMap, nextEpisodeSchedule } = await fetchAllServers(animeEpisodeId);
         const allServers = flattenServers(serversMap);
 
         if (!allServers.length)
@@ -947,6 +949,7 @@ const getEpisodeSources = async (animeEpisodeId, server = null, category = null)
                     embedUrl: null,                     // not an embeddable iframe page
                     directUrl: targetServer.directUrl,   // raw playable/downloadable file URL
                     isDirect: true,
+                    nextEpisodeSchedule,
 
                     sources: null,
                     fileId: null,
@@ -1050,6 +1053,7 @@ const getEpisodeSources = async (animeEpisodeId, server = null, category = null)
                 embedUrl: embedUrl,
                 directUrl: null,
                 isDirect: false,
+                nextEpisodeSchedule,
 
                 sources: sourcesData,
 
