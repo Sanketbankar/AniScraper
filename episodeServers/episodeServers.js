@@ -30,7 +30,7 @@ const getCfg = (html) => {
 const vrfEncrypt = (cfg, plaintext) => {
     const raw = Buffer.from(cfg, "base64");
     const key = raw.slice(0, 32);
-    const iv  = raw.slice(32, 48);
+    const iv = raw.slice(32, 48);
 
     const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
     return Buffer.concat([
@@ -39,17 +39,7 @@ const vrfEncrypt = (cfg, plaintext) => {
     ]).toString("base64");
 };
 
-const formatServers = (list) =>
-    list.map((s) => ({
-        serverId:   s.serverId,
-        serverName: s.serverName,
-        linkId:     s.linkId,
-        meta: {
-            epId: s.epId,
-            cmId: s.cmId,
-            svId: s.svId,
-        },
-    }));
+const formatServers = (servers) => servers;
 
 // ─── main ────────────────────────────────────────────────
 
@@ -76,7 +66,7 @@ const getEpisodeServers = async (animeEpisodeId) => {
         const cfg = getCfg(pageHtml);
 
         if (!animeNumericId) throw new Error("animeNumericId not found");
-        if (!cfg)            throw new Error("__cfg not found");
+        if (!cfg) throw new Error("__cfg not found");
 
         // ── Step 2: episode list ───────────────────────────
         const vrf = encodeURIComponent(vrfEncrypt(cfg, animeNumericId));
@@ -87,8 +77,14 @@ const getEpisodeServers = async (animeEpisodeId) => {
         );
 
         const epHtml = epRes?.result || epRes?.html || "";
-        const $ep    = cheerio.load(epHtml);
-        const epEl   = $ep(`a[data-num="${episodeNumber}"]`).first();
+        const $ep = cheerio.load(epHtml);
+        const epEl = $ep(`a[data-num="${episodeNumber}"]`).first();
+        console.log(epEl.attr("data-mal"));
+        console.log(epEl.attr("data-slug"));
+        console.log(epEl.attr("data-timestamp"));
+        const malId = epEl.attr("data-mal");
+        const slug = epEl.attr("data-slug");
+        const timestamp = epEl.attr("data-timestamp");
 
         if (!epEl.length) throw new Error(`Episode ${episodeNumber} not found`);
 
@@ -102,40 +98,284 @@ const getEpisodeServers = async (animeEpisodeId) => {
         );
 
         const srvHtml = srvRes?.result || srvRes?.html || "";
+        require("fs").writeFileSync("server-list.html", srvHtml);
+
+        console.log("===== SERVER HTML =====");
+        console.log(srvHtml);
+        console.log("=======================");
         if (!srvHtml) throw new Error("Empty server response");
 
         // ── Step 4: parse servers ──────────────────────────
+        // ── Step 4: parse servers ──────────────────────────
+
         const $srv = cheerio.load(srvHtml);
+        console.log(
+            "Groups found:",
+            $srv(".servers > .type").length
+        );
 
-        // Start with known types, unknown types will be added dynamically
-        const result = { sub: [], dub: [], raw: [] };
+        // Use array instead of object so duplicate data-types don't overwrite
+        const result = [];
 
-        $srv(".servers .type").each((_, typeEl) => {
-            const rawType = ($srv(typeEl).attr("data-type") || "").toLowerCase().trim();
-            const type    = rawType || "sub"; // fallback to sub if empty
+        $srv(".servers > .type").each((i, el) => {
 
-            console.log("Found server type:", type);
+            const section = $srv(el);
 
-            // Dynamically create array if unknown type
-            if (!result[type]) result[type] = [];
+            console.log(
+                i,
+                "TYPE =", section.attr("data-type"),
+                "LABEL =", section.find("label").text().trim()
+            );
 
-            $srv(typeEl).find("li[data-link-id]").each((i, li) => {
-                const el         = $srv(li);
-                const serverName = el.text().trim();
-                const linkId     = el.attr("data-link-id");
-
-                if (!serverName || !linkId) return;
-
-                result[type].push({
-                    serverId:   i + 1,
-                    serverName,
-                    epId:   el.attr("data-ep-id")  || "",
-                    cmId:   el.attr("data-cmid")   || "",
-                    svId:   el.attr("data-sv-id")  || "",
-                    linkId,
-                });
-            });
         });
+
+        $srv(".servers > .type").each((groupIndex, group) => {
+
+            const section = $srv(group);
+
+            // Use the visible label instead of data-type
+            const category =
+                section.find("label").clone().children().remove().end().text().trim() ||
+                section.attr("data-type") ||
+                `group-${groupIndex}`;
+
+            console.log("Found category:", category);
+
+            const servers = [];
+
+            section.find("li").each((serverIndex, li) => {
+
+                const el = $srv(li);
+
+                const serverName = el.text().trim();
+
+                //
+                // Normal streaming server
+                //
+                if (el.attr("data-link-id")) {
+
+                    servers.push({
+                        serverId: serverIndex + 1,
+                        serverName,
+                        linkId: el.attr("data-link-id"),
+
+                        meta: {
+                            epId: el.attr("data-ep-id") || "",
+                            cmId: el.attr("data-cmid") || "",
+                            svId: el.attr("data-sv-id") || "",
+                        },
+
+                        directUrl: null,
+                    });
+
+                    return;
+                }
+
+                //
+                // Download server
+                //
+                if (el.hasClass("download-icon")) {
+
+                    let directUrl = null;
+
+                    try {
+
+                        const encoded = el.attr("download-data");
+
+                        if (encoded) {
+
+                            const decoded = JSON.parse(
+                                Buffer.from(encoded, "base64").toString("utf8")
+                            );
+
+                            const provider = Object.values(decoded)[0];
+
+                            if (provider) {
+                                directUrl = Object.values(provider)[0];
+                            }
+                        }
+
+                    } catch (e) {
+                        console.error("Download decode failed:", e.message);
+                    }
+
+                    servers.push({
+                        serverId: serverIndex + 1,
+                        serverName,
+                        linkId: null,
+                        directUrl,
+
+                        meta: {}
+                    });
+
+                }
+
+            });
+
+            result.push({
+                category,
+                servers
+            });
+
+        });
+
+        // ─────────────────────────────────────────────
+        // Step 5 - Fetch Mapper Servers
+        // ─────────────────────────────────────────────
+
+        if (malId && slug && timestamp) {
+
+            try {
+
+                const mapperUrl =
+                    `https://mapper.nekostream.site/api/mal/${malId}/${slug}/${timestamp}`;
+
+                console.log("Mapper:", mapperUrl);
+
+                const { data: mapperData } = await axios.get(mapperUrl, {
+                    headers: HEADERS,
+                    timeout: 15000
+                });
+
+                if (mapperData && typeof mapperData === "object") {
+
+                    //
+                    // Find existing groups
+                    //
+                    let hsubGroup =
+                        result.find(g => g.category === "H-SUB");
+
+                    let adubGroup =
+                        result.find(g => g.category === "A-DUB");
+
+                    if (!hsubGroup) {
+
+                        hsubGroup = {
+                            category: "H-SUB",
+                            servers: []
+                        };
+
+                        result.push(hsubGroup);
+
+                    }
+
+                    if (!adubGroup) {
+
+                        adubGroup = {
+                            category: "A-DUB",
+                            servers: []
+                        };
+
+                        result.push(adubGroup);
+
+                    }
+
+                    //
+                    // Loop providers
+                    //
+                    Object.entries(mapperData).forEach(([provider, value]) => {
+
+                        if (provider === "status")
+                            return;
+
+                        const serverName =
+                            provider === "animepahe"
+                                ? "Kiwi-Stream"
+                                : provider.replace(/-+$/, "");
+
+                        console.log("Provider:", provider);
+                        console.log("Sub URL:", value.sub?.url);
+                        console.log("Dub URL:", value.dub?.url);
+                        console.log("Sub Download:", value.sub?.download);
+                        console.log("Dub Download:", value.dub?.download);
+
+                        //
+                        // H-SUB
+                        //
+                        if (value.sub?.url) {
+
+                            hsubGroup.servers.push({
+
+                                serverId: hsubGroup.servers.length + 1,
+
+                                serverName,
+
+                                linkId: value.sub.url,
+
+                                directUrl: null,
+
+                                meta: {
+                                    epId: epEl.attr("data-ep-id") || "",
+                                    cmId: epEl.attr("data-cmid") || "",
+                                    svId: provider
+                                }
+
+                            });
+
+                        }
+
+                        //
+                        // Download
+                        //
+                        if (value.sub?.download) {
+
+                            const downloadUrl =
+                                typeof value.sub.download === "object"
+                                    ? Object.values(value.sub.download)[0]
+                                    : value.sub.download;
+
+                            hsubGroup.servers.push({
+
+                                serverId: hsubGroup.servers.length + 1,
+
+                                serverName: "Download",
+
+                                linkId: null,
+
+                                directUrl: downloadUrl,
+
+                                meta: {}
+
+                            });
+
+                        }
+
+                        //
+                        // A-DUB
+                        //
+                        if (value.dub?.url) {
+
+                            adubGroup.servers.push({
+
+                                serverId: adubGroup.servers.length + 1,
+
+                                serverName,
+
+                                linkId: value.dub.url,
+
+                                directUrl: null,
+
+                                meta: {
+                                    epId: epEl.attr("data-ep-id") || "",
+                                    cmId: epEl.attr("data-cmid") || "",
+                                    svId: provider
+                                }
+
+                            });
+
+                        }
+
+                    });
+
+                }
+
+            } catch (err) {
+
+                console.log("Mapper failed:", err.message);
+
+            }
+
+        }
 
         // ── Final response ─────────────────────────────────
         return {
@@ -145,17 +385,17 @@ const getEpisodeServers = async (animeEpisodeId) => {
                     animeId,
                     episode: Number(episodeNumber),
                 },
-                servers: {
-                    sub: formatServers(result.sub || []),
-                    dub: formatServers(result.dub || []),
-                    raw: formatServers(result.raw || []),
-                    // spread any extra types that were dynamically found
-                    ...Object.fromEntries(
-                        Object.entries(result)
-                            .filter(([key]) => !["sub", "dub", "raw"].includes(key))
-                            .map(([key, val]) => [key, formatServers(val)])
-                    ),
-                },
+                servers: result.map(group => ({
+                    category: group.category,
+                    servers: group.servers.map(server => ({
+                        serverId: server.serverId,
+                        serverName: server.serverName,
+                        linkId: server.linkId,
+                        directUrl: server.directUrl,
+
+                        meta: server.meta,
+                    }))
+                })),
             },
         };
     } catch (err) {
