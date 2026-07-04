@@ -98,7 +98,6 @@ const getEpisodeServers = async (animeEpisodeId) => {
         );
 
         const srvHtml = srvRes?.result || srvRes?.html || "";
-        require("fs").writeFileSync("server-list.html", srvHtml);
 
         console.log("===== SERVER HTML =====");
         console.log(srvHtml);
