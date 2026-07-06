@@ -165,7 +165,10 @@ const getAnimeInfo = async (animeId) => {
         const info = binfo.find(".info");
         const metaIcons = info.find(".meta.icons.mb-3");
 
-        const name = info.find("h1.title.d-title").first().text().trim();
+        const titleEl = info.find("h1.title.d-title").first();
+
+        const name = titleEl.text().trim();
+        const jname = titleEl.attr("data-jp") || "";
         const poster = binfo.find(".poster img").attr("src") || "";
         const description = info.find(".synopsis.mb-3 .content").text().replace(/\s+/g, " ").trim();
         const rating = metaIcons.find("i.rating").text().trim();
@@ -253,6 +256,7 @@ const getAnimeInfo = async (animeId) => {
                     info: {
                         id: animeId,
                         name,
+                        jname,
                         poster,
                         description,
                         stats: {
