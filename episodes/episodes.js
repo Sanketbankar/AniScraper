@@ -63,10 +63,12 @@ const getAnimeEpisodes = async (animeId) => {
 
                 const href = a.attr("href") || "";
                 const number = parseInt(a.attr("data-num")) || 0;
+                const titleEl = a.find(".d-title");
 
                 return {
                     number,
                     title: normalizeTitle(li, a),
+                    jname: titleEl.attr("data-jp") || "",
                     episodeId: extractEpisodeId(href) || `${animeId}/ep-${number}`,
                     isFiller: a.hasClass("filler"),
                 };
