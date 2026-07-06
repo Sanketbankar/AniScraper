@@ -292,4 +292,33 @@ if (process.env.NODE_ENV !== "production") {
   });
 }
 
+app.get("/api/random", async (req, res) => {
+  try {
+    const letters = ["all", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l",
+      "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
+    const randomLetter = letters[Math.floor(Math.random() * letters.length)];
+
+    const result = await getAzList(randomLetter, 1);
+    const animes = result?.data?.animes || result?.animes || [];
+    if (!animes.length) {
+      return res.status(404).json({ success: false, message: "No anime found" });
+    }
+
+    const pick = animes[Math.floor(Math.random() * animes.length)];
+    const episodesResult = await getAnimeEpisodes(pick.id);
+    const episodes = episodesResult?.data?.episodes || [];
+
+    if (!episodes.length) {
+      return res.status(404).json({ success: false, message: "No episodes found for random pick" });
+    }
+
+    res.json({
+      success: true,
+      data: { animeId: pick.id, episodeId: episodes[0].episodeId },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 module.exports = app;
