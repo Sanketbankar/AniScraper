@@ -284,7 +284,7 @@ const getAnimeInfo = async (animeId) => {
             },
         };
     } catch (error) {
-        console.error(error);
+        // console.error(error);
         return { success: false, message: error.message };
     }
 };

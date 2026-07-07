@@ -66,7 +66,7 @@ const getNextEpisodeSchedule = async (animeId) => {
             },
         };
     } catch (error) {
-        console.error(error);
+        // console.error(error);
 
         return {
             success: false,

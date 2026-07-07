@@ -105,9 +105,9 @@ const getEpisodeServers = async (animeEpisodeId) => {
         const epHtml = epRes?.result || epRes?.html || "";
         const $ep = cheerio.load(epHtml);
         const epEl = $ep(`a[data-num="${episodeNumber}"]`).first();
-        console.log(epEl.attr("data-mal"));
-        console.log(epEl.attr("data-slug"));
-        console.log(epEl.attr("data-timestamp"));
+        // console.log(epEl.attr("data-mal"));
+        // console.log(epEl.attr("data-slug"));
+        // console.log(epEl.attr("data-timestamp"));
         const malId = epEl.attr("data-mal");
         const slug = epEl.attr("data-slug");
         const timestamp = epEl.attr("data-timestamp");
@@ -125,34 +125,34 @@ const getEpisodeServers = async (animeEpisodeId) => {
 
         const srvHtml = srvRes?.result || srvRes?.html || "";
 
-        console.log("===== SERVER HTML =====");
-        console.log(srvHtml);
-        console.log("=======================");
+        // console.log("===== SERVER HTML =====");
+        // console.log(srvHtml);
+        // console.log("=======================");
         if (!srvHtml) throw new Error("Empty server response");
 
         // ── Step 4: parse servers ──────────────────────────
         // ── Step 4: parse servers ──────────────────────────
 
         const $srv = cheerio.load(srvHtml);
-        console.log(
-            "Groups found:",
-            $srv(".servers > .type").length
-        );
+        // console.log(
+        //     "Groups found:",
+        //     $srv(".servers > .type").length
+        // );
 
         // Use array instead of object so duplicate data-types don't overwrite
         const result = [];
 
-        $srv(".servers > .type").each((i, el) => {
+        // $srv(".servers > .type").each((i, el) => {
 
-            const section = $srv(el);
+        //     const section = $srv(el);
 
-            console.log(
-                i,
-                "TYPE =", section.attr("data-type"),
-                "LABEL =", section.find("label").text().trim()
-            );
+        //     console.log(
+        //         i,
+        //         "TYPE =", section.attr("data-type"),
+        //         "LABEL =", section.find("label").text().trim()
+        //     );
 
-        });
+        // });
 
         $srv(".servers > .type").each((groupIndex, group) => {
 
@@ -164,7 +164,7 @@ const getEpisodeServers = async (animeEpisodeId) => {
                 section.attr("data-type") ||
                 `group-${groupIndex}`;
 
-            console.log("Found category:", category);
+            // console.log("Found category:", category);
 
             const servers = [];
 
@@ -221,7 +221,7 @@ const getEpisodeServers = async (animeEpisodeId) => {
                         }
 
                     } catch (e) {
-                        console.error("Download decode failed:", e.message);
+                        // console.error("Download decode failed:", e.message);
                     }
 
                     servers.push({
@@ -255,7 +255,7 @@ const getEpisodeServers = async (animeEpisodeId) => {
                 const mapperUrl =
                     `https://mapper.nekostream.site/api/mal/${malId}/${slug}/${timestamp}`;
 
-                console.log("Mapper:", mapperUrl);
+                // console.log("Mapper:", mapperUrl);
 
                 const { data: mapperData } = await axios.get(mapperUrl, {
                     headers: HEADERS,
@@ -308,11 +308,11 @@ const getEpisodeServers = async (animeEpisodeId) => {
                                 ? "Kiwi-Stream"
                                 : provider.replace(/-+$/, "");
 
-                        console.log("Provider:", provider);
-                        console.log("Sub URL:", value.sub?.url);
-                        console.log("Dub URL:", value.dub?.url);
-                        console.log("Sub Download:", value.sub?.download);
-                        console.log("Dub Download:", value.dub?.download);
+                        // console.log("Provider:", provider);
+                        // console.log("Sub URL:", value.sub?.url);
+                        // console.log("Dub URL:", value.dub?.url);
+                        // console.log("Sub Download:", value.sub?.download);
+                        // console.log("Dub Download:", value.dub?.download);
 
                         //
                         // H-SUB
@@ -396,7 +396,7 @@ const getEpisodeServers = async (animeEpisodeId) => {
 
             } catch (err) {
 
-                console.log("Mapper failed:", err.message);
+                // console.log("Mapper failed:", err.message);
 
             }
 
@@ -425,7 +425,7 @@ const getEpisodeServers = async (animeEpisodeId) => {
             },
         };
     } catch (err) {
-        console.error("SCRAPER ERROR:", err.message);
+        // console.error("SCRAPER ERROR:", err.message);
         return { success: false, message: err.message };
     }
 };

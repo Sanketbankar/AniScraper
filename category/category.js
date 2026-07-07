@@ -159,7 +159,7 @@ const getCategoryAnimes = async (name, page = 1) => {
             },
         };
     } catch (error) {
-        console.error(error);
+        // console.error(error);
         return { success: false, message: error.message };
     }
 };

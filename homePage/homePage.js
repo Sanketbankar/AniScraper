@@ -54,7 +54,7 @@ const get = async (url, headers = BASE_HEADERS, retries = 2) => {
         });
     } catch (err) {
         if (retries > 0) {
-            console.log(`Retrying... ${url}`);
+            // console.log(`Retrying... ${url}`);
             return get(url, headers, retries - 1);
         }
         throw err;
@@ -212,7 +212,7 @@ const getHomePage = async () => {
             },
         };
     } catch (error) {
-        console.error("ERROR:", error.message);
+        // console.error("ERROR:", error.message);
         return {
             success: false,
             message: error.message,

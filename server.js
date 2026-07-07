@@ -225,7 +225,7 @@ app.get("/api/anime/:animeId/next-episode-schedule", async (req, res) => {
 
     res.json(data);
   } catch (error) {
-    console.error(error);
+    // console.error(error);
 
     res.status(500).json({
       success: false,
@@ -288,7 +288,7 @@ app.get('/api/episode/sources', async (req, res) => {
 
 if (process.env.NODE_ENV !== "production") {
   app.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+    // console.log(`Server running on http://localhost:${PORT}`);
   });
 }
 

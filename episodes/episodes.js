@@ -84,7 +84,7 @@ const getAnimeEpisodes = async (animeId) => {
             data: { totalEpisodes, episodes },
         };
     } catch (error) {
-        console.error(error);
+        // console.error(error);
         return { success: false, message: error.message };
     }
 };

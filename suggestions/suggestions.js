@@ -70,7 +70,7 @@ const getSearchSuggestion = async (query = "") => {
             data: { suggestions },
         };
     } catch (error) {
-        console.error(error);
+        // console.error(error);
         return { success: false, message: error.message };
     }
 };

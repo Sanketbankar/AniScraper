@@ -200,7 +200,7 @@ const getSearchResults = async (params = {}) => {
             },
         };
     } catch (error) {
-        console.error(error);
+        // console.error(error);
         return { success: false, message: error.message };
     }
 };

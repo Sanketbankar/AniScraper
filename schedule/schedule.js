@@ -180,7 +180,7 @@ const getSchedule = async (date) => {
             },
         };
     } catch (error) {
-        console.error(error);
+        // console.error(error);
 
         return {
             success: false,
