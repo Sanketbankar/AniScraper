@@ -1,4 +1,6 @@
 const axios = require("axios");
+const { SimpleCache } = require("../utils/simpleCache");
+const nextEpisodeCache = new SimpleCache(300000);
 const cheerio = require("cheerio");
 
 const BASE_URL = "https://anikototv.to";
@@ -8,14 +10,13 @@ const HEADERS = {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/137.0.0.0 Safari/537.36",
 };
 
-const getNextEpisodeSchedule = async (animeId) => {
+const { mirrorGet } = require("../utils/mirrorFetch");
+
+const _getNextEpisodeSchedule = async (animeId) => {
     try {
-        const { data: html } = await axios.get(
+        const { data: html } = await mirrorGet(
             `${BASE_URL}/watch/${animeId}`,
-            {
-                headers: HEADERS,
-                timeout: 15000,
-            }
+            HEADERS
         );
 
         const $ = cheerio.load(html);
@@ -73,6 +74,11 @@ const getNextEpisodeSchedule = async (animeId) => {
             message: error.message,
         };
     }
+};
+
+const getNextEpisodeSchedule = (animeId) => {
+    const cacheKey = animeId;
+    return nextEpisodeCache.getOrSet(cacheKey, () => _getNextEpisodeSchedule(animeId));
 };
 
 module.exports = getNextEpisodeSchedule;

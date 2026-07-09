@@ -12,8 +12,8 @@ const BASE_HEADERS = {
     Referer: `${BASE_URL}/`,
 };
 
-const get = (url) =>
-    axios.get(url, { headers: BASE_HEADERS, timeout: 15000 });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url) => mirrorGet(url, BASE_HEADERS);
 
 // --- Helpers ---
 

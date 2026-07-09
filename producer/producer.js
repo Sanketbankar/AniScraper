@@ -1,4 +1,6 @@
 const axios   = require("axios");
+const { SimpleCache } = require("../utils/simpleCache");
+const producerCache = new SimpleCache(1800000);
 const cheerio = require("cheerio");
 
 const {
@@ -18,8 +20,8 @@ const BASE_HEADERS = {
 };
 
 
-const get = (url, headers = BASE_HEADERS) =>
-    axios.get(url, { headers, timeout: 15000 });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url, headers = BASE_HEADERS) => mirrorGet(url, headers);
 
 // --- Helpers ---
 
@@ -29,7 +31,7 @@ const parseEpCount = ($, el, cls) =>
 
 // --- Main ---
 
-const getProducerAnimes = async (name, page = 1) => {
+const _getProducerAnimes = async (name, page = 1) => {
     try {
         const pageNum = Number(page) || 1;
         const url = pageNum > 1
@@ -140,6 +142,11 @@ const getProducerAnimes = async (name, page = 1) => {
         // console.error(error);
         return { success: false, message: error.message };
     }
+};
+
+const getProducerAnimes = (name, page = 1) => {
+    const cacheKey = `${name}:${page}`;
+    return producerCache.getOrSet(cacheKey, () => _getProducerAnimes(name, page = 1));
 };
 
 module.exports = getProducerAnimes;

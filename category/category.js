@@ -1,4 +1,6 @@
 const axios   = require("axios");
+const { SimpleCache } = require("../utils/simpleCache");
+const categoryCache = new SimpleCache(600000);
 const cheerio = require("cheerio");
 
 const {
@@ -17,8 +19,8 @@ const BASE_HEADERS = {
     Referer: `${BASE_URL}/`,
 };
 
-const get = (url) =>
-    axios.get(url, { headers: BASE_HEADERS, timeout: 15000 });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url) => mirrorGet(url, BASE_HEADERS);
 
 // --- Category → URL map ---
 
@@ -63,7 +65,7 @@ const parseEpCount = ($, el, cls) =>
 
 // --- Main ---
 
-const getCategoryAnimes = async (name, page = 1) => {
+const _getCategoryAnimes = async (name, page = 1) => {
     try {
         const pageNum = Number(page) || 1;
         const url     = buildCategoryUrl(name, pageNum);
@@ -162,6 +164,11 @@ const getCategoryAnimes = async (name, page = 1) => {
         // console.error(error);
         return { success: false, message: error.message };
     }
+};
+
+const getCategoryAnimes = (name, page = 1) => {
+    const cacheKey = `${name}:${page}`;
+    return categoryCache.getOrSet(cacheKey, () => _getCategoryAnimes(name, page = 1));
 };
 
 module.exports = getCategoryAnimes;

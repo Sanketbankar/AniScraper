@@ -1,4 +1,7 @@
 const axios = require("axios");
+const { HttpsProxyAgent } = require("https-proxy-agent");
+const { SimpleCache } = require("../utils/simpleCache");
+const homePageCache = new SimpleCache(600000);
 const cheerio = require("cheerio");
 
 const {
@@ -44,26 +47,16 @@ const AJAX_HEADERS = {
 
 // ─── Axios wrapper with proxy + timeout ───────────────────────────────
 
-const get = async (url, headers = BASE_HEADERS, retries = 2) => {
-    try {
-        return await axios.get(url, {
-            headers,
-            timeout: 20000,
-            httpAgent: proxyAgent,
-            httpsAgent: proxyAgent,
-        });
-    } catch (err) {
-        if (retries > 0) {
-            // console.log(`Retrying... ${url}`);
-            return get(url, headers, retries - 1);
-        }
-        throw err;
-    }
-};
+const { mirrorGet } = require("../utils/mirrorFetch");
+// Manual retry loop replaced — mirrorGet already retries across all 5
+// mirrors internally. proxyAgent (only active if PROXY env var is set)
+// is still passed through for whichever mirror ends up being tried.
+const get = (url, headers = BASE_HEADERS) =>
+    mirrorGet(url, headers, { timeout: 20000, httpAgent: proxyAgent, httpsAgent: proxyAgent });
 
 // ─── MAIN ─────────────────────────────────────────────────────────────
 
-const getHomePage = async () => {
+const _getHomePage = async () => {
     try {
         const [
             homeRes,
@@ -218,6 +211,11 @@ const getHomePage = async () => {
             message: error.message,
         };
     }
+};
+
+const getHomePage = () => {
+    const cacheKey = 'home';
+    return homePageCache.getOrSet(cacheKey, () => _getHomePage());
 };
 
 module.exports = getHomePage;

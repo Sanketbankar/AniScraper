@@ -1,4 +1,6 @@
 const axios = require("axios");
+const { SimpleCache } = require("../utils/simpleCache");
+const animeInfoCache = new SimpleCache(1800000);
 const cheerio = require("cheerio");
 
 const BASE_URL = "https://anikototv.to";
@@ -17,8 +19,8 @@ const AJAX_HEADERS = {
     "X-Requested-With": "XMLHttpRequest",
 };
 
-const get = (url, headers = BASE_HEADERS) =>
-    axios.get(url, { headers, timeout: 15000 });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url, headers = BASE_HEADERS) => mirrorGet(url, headers);
 
 // --- Helpers ---
 
@@ -154,7 +156,7 @@ const fetchRelatedAnimes = async (animeNumericId) => {
 
 // --- Main ---
 
-const getAnimeInfo = async (animeId) => {
+const _getAnimeInfo = async (animeId) => {
     try {
         const { data: html } = await get(`${BASE_URL}/watch/${animeId}`);
         const $ = cheerio.load(html);
@@ -287,6 +289,11 @@ const getAnimeInfo = async (animeId) => {
         // console.error(error);
         return { success: false, message: error.message };
     }
+};
+
+const getAnimeInfo = (animeId) => {
+    const cacheKey = animeId;
+    return animeInfoCache.getOrSet(cacheKey, () => _getAnimeInfo(animeId));
 };
 
 module.exports = getAnimeInfo;

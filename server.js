@@ -1,3 +1,4 @@
+require("dotenv").config();
 const express = require("express");
 const getSpotlightAnimes = require("./homePage/homePage");
 const getAzList = require("./azList/azList");
@@ -55,9 +56,57 @@ app.use((req, res, next) => {
   next();
 });
 
-const PORT = 3000;
+// Shared-secret check — every request from your own frontend attaches this
+// header (see components/utils/apiConfig.js on the frontend). Requests
+// missing it, or with the wrong value, are rejected before reaching any
+// route. This is visible in the browser (Network tab, shipped JS) since
+// it's called directly from client-side code — it stops casual URL-copy
+// abuse and blind bots/scanners, not a determined person who reads it out
+// of a real request and replays it with curl. Combined with the origin
+// check above, this meaningfully raises the bar against the overwhelming
+// majority of unwanted automated traffic.
+app.use((req, res, next) => {
+  const provided = req.headers["x-internal-secret"];
+  const expected = process.env.INTERNAL_API_SECRET;
 
-app.get("/api/home", async (req, res) => {
+  if (!expected) {
+    // Fail safe: if the secret isn't configured on this deployment at all,
+    // don't silently allow everything through — that would defeat the
+    // whole point. Misconfiguration should be loud, not invisible.
+    console.error("INTERNAL_API_SECRET is not set on this deployment.");
+    return res.status(500).json({ success: false, message: "Server misconfigured" });
+  }
+
+  if (provided !== expected) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  next();
+});
+
+// Sets Cache-Control so Vercel's Edge Network can serve repeat requests for
+// the SAME url (path + query) directly from the CDN — the function itself
+// isn't invoked again until the cache entry expires. This is what actually
+// reduces Edge Requests/Function Invocations, on top of the in-memory
+// SimpleCache inside each scraper file (which only helps once the function
+// has already been invoked).
+//
+// stale-while-revalidate lets the CDN serve a slightly-stale response
+// instantly while it refreshes in the background, so visitors never wait
+// on a slow scrape just because the cache expired a moment earlier.
+function cacheControl(maxAgeSeconds, staleSeconds = maxAgeSeconds) {
+  return (req, res, next) => {
+    res.set(
+      "Cache-Control",
+      `public, s-maxage=${maxAgeSeconds}, stale-while-revalidate=${staleSeconds}`
+    );
+    next();
+  };
+}
+
+const PORT = process.env.PORT || 3001; // 3001, not 3000 — avoids clashing with Next.js's own default dev port
+
+app.get("/api/home", cacheControl(600, 300), async (req, res) => {
   try {
     const result = await getSpotlightAnimes(); // your scraper function
 
@@ -70,7 +119,7 @@ app.get("/api/home", async (req, res) => {
   }
 });
 
-app.get("/api/azlist/:sortOption", async (req, res) => {
+app.get("/api/azlist/:sortOption", cacheControl(1800, 600), async (req, res) => {
   try {
     const { sortOption } = req.params;
     const page = parseInt(req.query.page) || 1;
@@ -86,7 +135,7 @@ app.get("/api/azlist/:sortOption", async (req, res) => {
   }
 });
 
-app.get("/api/anime/:animeId/episodes", async (req, res) => {
+app.get("/api/anime/:animeId/episodes", cacheControl(900, 300), async (req, res) => {
   try {
     const { animeId } = req.params;
 
@@ -102,7 +151,7 @@ app.get("/api/anime/:animeId/episodes", async (req, res) => {
   }
 });
 
-app.get("/api/qtip/:animeId", async (req, res) => {
+app.get("/api/qtip/:animeId", cacheControl(300, 120), async (req, res) => {
   try {
     const result = await getAnimeQtip(
       req.params.animeId
@@ -117,7 +166,7 @@ app.get("/api/qtip/:animeId", async (req, res) => {
   }
 });
 
-app.get("/api/anime/:animeId", async (req, res) => {
+app.get("/api/anime/:animeId", cacheControl(1800, 600), async (req, res) => {
   try {
     const result = await getAnimeInfo(
       req.params.animeId
@@ -132,7 +181,10 @@ app.get("/api/anime/:animeId", async (req, res) => {
   }
 });
 
-app.get("/api/search", async (req, res) => {
+// Short CDN cache — search has a large query permutation space, but repeat
+// identical searches (e.g. someone refreshing, or two users searching the
+// same term) within 2 minutes are still served instantly from the edge.
+app.get("/api/search", cacheControl(120, 60), async (req, res) => {
   try {
     const q = req.query;
 
@@ -163,7 +215,7 @@ app.get("/api/search", async (req, res) => {
   }
 });
 
-app.get("/api/search/suggestion", async (req, res) => {
+app.get("/api/search/suggestion", cacheControl(300, 120), async (req, res) => {
   try {
     const result = await getSearchSuggestion(req.query.q || "");
     res.json(result);
@@ -172,7 +224,7 @@ app.get("/api/search/suggestion", async (req, res) => {
   }
 });
 
-app.get("/api/producer/:name", async (req, res) => {
+app.get("/api/producer/:name", cacheControl(1800, 600), async (req, res) => {
   try {
     const result = await getProducerAnimes(req.params.name, req.query.page || 1);
     res.json(result);
@@ -181,7 +233,7 @@ app.get("/api/producer/:name", async (req, res) => {
   }
 });
 
-app.get("/api/genre/:name", async (req, res) => {
+app.get("/api/genre/:name", cacheControl(1800, 600), async (req, res) => {
   try {
     const result = await getGenreAnimes(req.params.name, req.query.page || 1);
     res.json(result);
@@ -190,7 +242,7 @@ app.get("/api/genre/:name", async (req, res) => {
   }
 });
 
-app.get("/api/category/:name", async (req, res) => {
+app.get("/api/category/:name", cacheControl(600, 300), async (req, res) => {
   try {
     const result = await getCategoryAnimes(req.params.name, req.query.page || 1);
     res.json(result);
@@ -199,7 +251,7 @@ app.get("/api/category/:name", async (req, res) => {
   }
 });
 
-app.get("/api/schedule", async (req, res) => {
+app.get("/api/schedule", cacheControl(1200, 300), async (req, res) => {
   try {
     const { date, tzOffset } = req.query;
 
@@ -213,7 +265,7 @@ app.get("/api/schedule", async (req, res) => {
   }
 });
 
-app.get("/api/anime/:animeId/next-episode-schedule", async (req, res) => {
+app.get("/api/anime/:animeId/next-episode-schedule", cacheControl(300, 120), async (req, res) => {
   try {
     const { animeId } = req.params;
 
@@ -234,7 +286,7 @@ app.get("/api/anime/:animeId/next-episode-schedule", async (req, res) => {
   }
 });
 
-app.get("/api/episode/servers", async (req, res) => {
+app.get("/api/episode/servers", cacheControl(900, 300), async (req, res) => {
   try {
     const { animeEpisodeId } = req.query;
 
@@ -257,33 +309,16 @@ app.get("/api/episode/servers", async (req, res) => {
   }
 });
 
-// app.get("/api/episode/sources", async (req, res) => {
-//     try {
-//         const { animeEpisodeId, server, category } = req.query;
- 
-//         if (!animeEpisodeId) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "animeEpisodeId is required. Format: anime-slug/ep-{number}",
-//             });
-//         }
- 
-//         const result = await getEpisodeSources(
-//             animeEpisodeId,
-//             server   || null,
-//             category || "sub"
-//         );
- 
-//         res.json(result);
-//     } catch (err) {
-//         res.status(500).json({ success: false, message: err.message });
-//     }
-// });
-
+// Intentionally NOT CDN-cached — episode source/embed URLs can be
+// time-limited tokens from the underlying provider. Caching this response
+// at the edge risks serving an expired/broken video link to many users at
+// once. episodeSources.js already has its own short-TTL in-memory cache
+// with a proper cache-key per server+category, which is the safer place
+// for this kind of caching given the token-expiry risk.
 app.get('/api/episode/sources', async (req, res) => {
-    const { animeEpisodeId, server, category } = req.query; // ✅ read category
-    const result = await getEpisodeSources(animeEpisodeId, server || null, category || null);
-    res.json(result);
+  const { animeEpisodeId, server, category } = req.query; // ✅ read category
+  const result = await getEpisodeSources(animeEpisodeId, server || null, category || null);
+  res.json(result);
 });
 
 if (process.env.NODE_ENV !== "production") {
@@ -292,7 +327,8 @@ if (process.env.NODE_ENV !== "production") {
   });
 }
 
-app.get("/api/random", async (req, res) => {
+// Explicitly never cached — the whole point is a different anime each time.
+app.get("/api/random", cacheControl(0, 0), async (req, res) => {
   try {
     const letters = ["all", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l",
       "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];

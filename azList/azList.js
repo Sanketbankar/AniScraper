@@ -1,4 +1,6 @@
 const axios = require("axios");
+const { SimpleCache } = require("../utils/simpleCache");
+const azListCache = new SimpleCache(1800000);
 const cheerio = require("cheerio");
 
 const BASE_URL = "https://anikototv.to";
@@ -12,8 +14,8 @@ const BASE_HEADERS = {
     Referer: `${BASE_URL}/`,
 };
 
-const get = (url) =>
-    axios.get(url, { headers: BASE_HEADERS, timeout: 15000 });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url) => mirrorGet(url, BASE_HEADERS);
 
 // --- Helpers ---
 
@@ -35,7 +37,7 @@ const buildPath = (sortOption = "ALL") => {
 
 // --- Main ---
 
-const getAzList = async (sortOption = "ALL", page = 1) => {
+const _getAzList = async (sortOption = "ALL", page = 1) => {
     try {
         const path = buildPath(sortOption);
         const pageNum = Number(page);
@@ -95,6 +97,11 @@ const getAzList = async (sortOption = "ALL", page = 1) => {
         // console.error(error);
         return { success: false, message: error.message };
     }
+};
+
+const getAzList = (sortOption = "ALL", page = 1) => {
+    const cacheKey = `${sortOption}:${page}`;
+    return azListCache.getOrSet(cacheKey, () => _getAzList(sortOption = "ALL", page = 1));
 };
 
 module.exports = getAzList;

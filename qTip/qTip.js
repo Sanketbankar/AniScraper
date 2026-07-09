@@ -1,7 +1,14 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
+const { SimpleCache } = require("../utils/simpleCache");
 
 const BASE_URL = "https://anikototv.to";
+
+// Tooltip data barely changes for a given anime, so a 20 minute in-memory
+// cache eliminates the vast majority of repeat scrapes without risking
+// stale data for long.
+const QTIP_CACHE_TTL_MS = 20 * 60 * 1000;
+const qtipCache = new SimpleCache(QTIP_CACHE_TTL_MS);
 
 const BASE_HEADERS = {
     "User-Agent":
@@ -17,8 +24,8 @@ const AJAX_HEADERS = {
     "X-Requested-With": "XMLHttpRequest",
 };
 
-const get = (url, headers = BASE_HEADERS) =>
-    axios.get(url, { headers, timeout: 15000 });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url, headers = BASE_HEADERS) => mirrorGet(url, headers);
 
 // --- Helpers ---
 
@@ -96,7 +103,7 @@ const fetchTotalEpisodes = async (animeNumericId) => {
 
 // --- Main ---
 
-const getAnimeQtip = async (animeId) => {
+const scrapeAnimeQtip = async (animeId) => {
     try {
         const { data: html } = await get(`${BASE_URL}/watch/${animeId}`);
         const $ = cheerio.load(html);
@@ -157,5 +164,10 @@ const getAnimeQtip = async (animeId) => {
         return { success: false, message: error.message };
     }
 };
+
+// Public entry point: serves from the TTL cache when possible, otherwise
+// scrapes and (only on success) populates the cache for subsequent hovers.
+const getAnimeQtip = (animeId) =>
+    qtipCache.getOrSet(animeId, () => scrapeAnimeQtip(animeId));
 
 module.exports = getAnimeQtip;

@@ -1,4 +1,6 @@
 const axios   = require("axios");
+const { SimpleCache } = require("../utils/simpleCache");
+const genreCache = new SimpleCache(1800000);
 const cheerio = require("cheerio");
 
 const { extractAnimeId } = require("../homePage/helpers");
@@ -14,8 +16,8 @@ const BASE_HEADERS = {
     Referer: `${BASE_URL}/`,
 };
 
-const get = (url) =>
-    axios.get(url, { headers: BASE_HEADERS, timeout: 15000 });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url) => mirrorGet(url, BASE_HEADERS);
 
 // --- Helpers ---
 
@@ -24,7 +26,7 @@ const parseEpCount = ($, el, cls) =>
 
 // --- Main ---
 
-const getGenreAnimes = async (name, page = 1) => {
+const _getGenreAnimes = async (name, page = 1) => {
     try {
         const pageNum = Number(page) || 1;
         const url = pageNum > 1
@@ -125,6 +127,11 @@ const getGenreAnimes = async (name, page = 1) => {
         // console.error(error);
         return { success: false, message: error.message };
     }
+};
+
+const getGenreAnimes = (name, page = 1) => {
+    const cacheKey = `${name}:${page}`;
+    return genreCache.getOrSet(cacheKey, () => _getGenreAnimes(name, page = 1));
 };
 
 module.exports = getGenreAnimes;

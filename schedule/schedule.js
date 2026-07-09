@@ -1,4 +1,6 @@
 const axios = require("axios");
+const { SimpleCache } = require("../utils/simpleCache");
+const scheduleCache = new SimpleCache(1200000);
 const cheerio = require("cheerio");
 
 const BASE_URL = "https://anikototv.to";
@@ -19,11 +21,8 @@ const AJAX_HEADERS = {
     Referer: `${BASE_URL}/home`,
 };
 
-const get = (url, headers = BASE_HEADERS) =>
-    axios.get(url, {
-        headers,
-        timeout: 30000,
-    });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url, headers = BASE_HEADERS) => mirrorGet(url, headers, { timeout: 30000 });
 
 const extractAnimeId = (href = "") => {
     const match = href.match(/\/watch\/([^/?#]+)/);
@@ -44,7 +43,7 @@ const timestampToTime = (timestamp) => {
     );
 };
 
-const getSchedule = async (date) => {
+const _getSchedule = async (date) => {
     try {
         if (!date) {
             return {
@@ -187,6 +186,11 @@ const getSchedule = async (date) => {
             message: error.message,
         };
     }
+};
+
+const getSchedule = (date) => {
+    const cacheKey = date || 'all';
+    return scheduleCache.getOrSet(cacheKey, () => _getSchedule(date));
 };
 
 module.exports = getSchedule;

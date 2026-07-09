@@ -1,4 +1,6 @@
 const axios = require("axios");
+const { SimpleCache } = require("../utils/simpleCache");
+const episodeServersCache = new SimpleCache(900000);
 const cheerio = require("cheerio");
 const crypto = require("crypto");
 
@@ -17,8 +19,8 @@ const AJAX_HEADERS = {
     "X-Requested-With": "XMLHttpRequest",
 };
 
-const get = (url, headers = HEADERS) =>
-    axios.get(url, { headers, timeout: 15000 });
+const { mirrorGet } = require("../utils/mirrorFetch");
+const get = (url, headers = HEADERS) => mirrorGet(url, headers);
 
 // ─── helpers ─────────────────────────────────────────────
 
@@ -68,7 +70,7 @@ const formatServers = (servers) => servers;
 
 // ─── main ────────────────────────────────────────────────
 
-const getEpisodeServers = async (animeEpisodeId) => {
+const _getEpisodeServers = async (animeEpisodeId) => {
     try {
         if (!animeEpisodeId || typeof animeEpisodeId !== "string") {
             return { success: false, message: "animeEpisodeId is required" };
@@ -428,6 +430,11 @@ const getEpisodeServers = async (animeEpisodeId) => {
         // console.error("SCRAPER ERROR:", err.message);
         return { success: false, message: err.message };
     }
+};
+
+const getEpisodeServers = (animeEpisodeId) => {
+    const cacheKey = animeEpisodeId;
+    return episodeServersCache.getOrSet(cacheKey, () => _getEpisodeServers(animeEpisodeId));
 };
 
 module.exports = getEpisodeServers;
