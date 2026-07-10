@@ -23,7 +23,7 @@ const allowedOrigins = [
   "https://www.yoanime.me",
   "https://yoanime2.vercel.app",
   "http://localhost:3000",
-  "http://localhost:3001"
+  "http://localhost:3001" 
 ];
 
 app.use(cors({
@@ -188,24 +188,30 @@ app.get("/api/search", cacheControl(120, 60), async (req, res) => {
   try {
     const q = req.query;
 
-    // req.query parses bracket params like year%5B%5D=2017&year%5B%5D=2014
-    // into { "year[]": ["2017", "2014"] } — pass arrays directly, don't join
+    // Filter.jsx sends separate year/month/day fields — combine into the
+    // YYYY-MM-DD format search.js's start_date/end_date params expect.
+    const buildDate = (year, month, day) => {
+      if (!year) return "";
+      return `${year}-${month || "0"}-${day || "0"}`;
+    };
+
     const params = {
       q: q.q || q.keyword || "",
       page: q.page || 1,
       sort: q.sort || "",
       score: q.score || "",
-      start_date: q.start_date || "",
-      end_date: q.end_date || "",
-
-      // Keep as arrays (or wrap single string in array) — buildFilterUrl handles both
-      genres: [].concat(q["genre[]"] || []),
-      type: [].concat(q["term_type[]"] || []),
-      season: [].concat(q["season[]"] || []),
-      year: [].concat(q["year[]"] || []),
-      status: [].concat(q["status[]"] || []),
-      language: [].concat(q["language[]"] || []),
-      rated: [].concat(q["rating[]"] || []),
+      start_date: buildDate(q.start_year, q.start_month, q.start_day),
+      end_date: buildDate(q.end_year, q.end_month, q.end_day),
+      genres: q.genre || "", // Filter.jsx sends numeric genre IDs as "genre" (singular)
+      type: q.type || "",
+      season: q.season || "",
+      year: q.year || "",
+      status: q.status || "",
+      language: q.language || "",
+      rated: q.rated || "",
+      source: q.source || "",
+      ep_min: q.ep_min || "",
+      ep_max: q.ep_max || "",
     };
 
     const result = await getSearchResults(params);
