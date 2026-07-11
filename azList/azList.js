@@ -101,7 +101,7 @@ const _getAzList = async (sortOption = "ALL", page = 1) => {
 
 const getAzList = (sortOption = "ALL", page = 1) => {
     const cacheKey = `${sortOption}:${page}`;
-    return azListCache.getOrSet(cacheKey, () => _getAzList(sortOption = "ALL", page = 1));
+    return azListCache.getOrSet(cacheKey, () => _getAzList(sortOption, page));
 };
 
 module.exports = getAzList;

@@ -168,7 +168,7 @@ const _getCategoryAnimes = async (name, page = 1) => {
 
 const getCategoryAnimes = (name, page = 1) => {
     const cacheKey = `${name}:${page}`;
-    return categoryCache.getOrSet(cacheKey, () => _getCategoryAnimes(name, page = 1));
+    return categoryCache.getOrSet(cacheKey, () => _getCategoryAnimes(name, page));
 };
 
 module.exports = getCategoryAnimes;

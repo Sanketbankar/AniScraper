@@ -107,7 +107,7 @@ const _getHomePage = async () => {
                     info.find(".meta.icons i.rating").text().trim(),
                     info.find(".meta.icons i.date").text().trim(),
                     info.find(".meta.icons i.quality").text().trim(),
-                ].filter(Boolean),
+                ],
             });
         });
 

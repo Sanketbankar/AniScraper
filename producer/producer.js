@@ -146,7 +146,7 @@ const _getProducerAnimes = async (name, page = 1) => {
 
 const getProducerAnimes = (name, page = 1) => {
     const cacheKey = `${name}:${page}`;
-    return producerCache.getOrSet(cacheKey, () => _getProducerAnimes(name, page = 1));
+    return producerCache.getOrSet(cacheKey, () => _getProducerAnimes(name, page));
 };
 
 module.exports = getProducerAnimes;

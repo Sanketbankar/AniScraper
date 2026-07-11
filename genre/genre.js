@@ -131,7 +131,7 @@ const _getGenreAnimes = async (name, page = 1) => {
 
 const getGenreAnimes = (name, page = 1) => {
     const cacheKey = `${name}:${page}`;
-    return genreCache.getOrSet(cacheKey, () => _getGenreAnimes(name, page = 1));
+    return genreCache.getOrSet(cacheKey, () => _getGenreAnimes(name, page));
 };
 
 module.exports = getGenreAnimes;
