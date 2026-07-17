@@ -40,6 +40,12 @@ class SimpleCache {
    *  - concurrent calls for the same key while a fetch is in flight share
    *    the same promise instead of triggering duplicate scrapes
    *  - only successful results are cached (errors/failures are not)
+   *
+   * `ttlMs` may be a plain number, or a function `(value) => number` —
+   * useful when a "successful" result can still be a transient miss
+   * (e.g. a scrape that succeeded but came back with a key field
+   * unexpectedly empty) that shouldn't be stuck cached as long as a
+   * genuinely good result would be.
    */
   async getOrSet(key, producerFn, ttlMs = this.defaultTtlMs) {
     const cached = this.get(key);
@@ -53,7 +59,8 @@ class SimpleCache {
       try {
         const value = await producerFn();
         if (value && value.success) {
-          this.set(key, value, ttlMs);
+          const resolvedTtl = typeof ttlMs === "function" ? ttlMs(value) : ttlMs;
+          this.set(key, value, resolvedTtl);
         }
         return value;
       } finally {

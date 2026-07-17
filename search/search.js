@@ -1,8 +1,11 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
 const { URL } = require("url");
+const { SimpleCache } = require("../utils/simpleCache");
 
 const BASE_URL = "https://anikototv.to";
+const SEARCH_TTL_MS = 2 * 60 * 1000;
+const searchCache = new SimpleCache(SEARCH_TTL_MS);
 
 const BASE_HEADERS = {
     "User-Agent":
@@ -121,8 +124,12 @@ const extractSearchFilters = (requestUrl) => {
 // --- Main ---
 
 const getSearchResults = async (params = {}) => {
+    const requestUrl = buildFilterUrl(params);
+    return searchCache.getOrSet(`search:${requestUrl}`, () => fetchSearchResults(params, requestUrl));
+};
+
+const fetchSearchResults = async (params, requestUrl) => {
     try {
-        const requestUrl = buildFilterUrl(params);
         const { data: html } = await get(requestUrl);
         const $ = cheerio.load(html);
 

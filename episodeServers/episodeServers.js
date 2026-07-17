@@ -20,6 +20,7 @@ const AJAX_HEADERS = {
 };
 
 const { mirrorGet } = require("../utils/mirrorFetch");
+
 const get = (url, headers = HEADERS) => mirrorGet(url, headers);
 
 // ─── helpers ─────────────────────────────────────────────
@@ -405,6 +406,18 @@ const _getEpisodeServers = async (animeEpisodeId) => {
         }
 
         // ── Final response ─────────────────────────────────
+        // NOTE: flixServers/kittyServers (Flixcloud/AniKitty "Direct"
+        // servers) are intentionally NOT resolved here anymore — that
+        // used to mean every embed-servers response (and therefore the
+        // whole watch page) sat waiting on reanime.to + AniKitty (each
+        // with a 12s timeout) before the embed server list — which was
+        // ready long before that — could even be returned. They're now
+        // resolved independently by directServers/resolveDirectServers.js,
+        // exposed via its own /api/episode/direct-servers endpoint, fetched
+        // by the frontend in parallel instead of nested inside this call.
+        // `malId` is exposed here so that function can reuse THIS cached
+        // scrape (animeNumericId/episode-list/server-list) instead of
+        // re-doing it.
         return {
             success: true,
             data: {
@@ -412,6 +425,7 @@ const _getEpisodeServers = async (animeEpisodeId) => {
                     animeId,
                     episode: Number(episodeNumber),
                 },
+                malId: malId || null,
                 nextEpisodeSchedule,
                 servers: result.map(group => ({
                     category: group.category,
@@ -434,7 +448,11 @@ const _getEpisodeServers = async (animeEpisodeId) => {
 
 const getEpisodeServers = (animeEpisodeId) => {
     const cacheKey = animeEpisodeId;
-    return episodeServersCache.getOrSet(cacheKey, () => _getEpisodeServers(animeEpisodeId));
+    return episodeServersCache.getOrSet(
+        cacheKey,
+        () => _getEpisodeServers(animeEpisodeId),
+        (value) => (value?.data?.malId ? 900000 : 20000)
+    );
 };
 
 module.exports = getEpisodeServers;

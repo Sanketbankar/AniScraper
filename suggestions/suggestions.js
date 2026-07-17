@@ -1,7 +1,15 @@
 const axios   = require("axios");
 const cheerio = require("cheerio");
+const { SimpleCache } = require("../utils/simpleCache");
 
 const BASE_URL = "https://anikototv.to";
+
+// Autocomplete fires on every keystroke from the frontend — previously
+// uncached, so typing the same few letters (very common — most people
+// pause mid-word) re-scraped anikototv.to every single time. A short TTL
+// is enough to absorb that without showing stale results for long.
+const SUGGESTION_TTL_MS = 60 * 1000;
+const suggestionCache = new SimpleCache(SUGGESTION_TTL_MS);
 
 const BASE_HEADERS = {
     "User-Agent":
@@ -25,11 +33,17 @@ const extractAnimeId = (url = "") => {
 // --- Main ---
 
 const getSearchSuggestion = async (query = "") => {
-    try {
-        if (!query.trim()) {
-            return { success: true, data: { suggestions: [] } };
-        }
+    const trimmed = query.trim();
+    if (!trimmed) {
+        return { success: true, data: { suggestions: [] } };
+    }
 
+    const cacheKey = `suggest:${trimmed.toLowerCase()}`;
+    return suggestionCache.getOrSet(cacheKey, () => fetchSuggestions(trimmed));
+};
+
+const fetchSuggestions = async (query) => {
+    try {
         // Use the filter page — /ajax/search requires a CSRF session the scraper can't provide
         const url = `${BASE_URL}/filter?keyword=${encodeURIComponent(query)}&type=&sort=default`;
         const { data: html } = await get(url);

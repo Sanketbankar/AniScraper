@@ -15,6 +15,7 @@
 
 const axios = require("axios");
 const getEpisodeServers = require("../episodeServers/episodeServers");
+const { SimpleCache } = require("../utils/simpleCache");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Configuration
@@ -54,10 +55,14 @@ const TTL = {
 
 let activeMirrorIndex = 0;
 
-const cache = {
-    servers: new Map(),
-    sources: new Map(),
-};
+// Previously two hand-rolled Maps with their own cacheGet/cacheSet
+// helpers (same TTLs as below) — swapped for the shared SimpleCache
+// utility used elsewhere in this backend, which adds one thing the old
+// version didn't have: in-flight de-dupe, so N concurrent requests for
+// the exact same episode/server while nothing's cached yet share one
+// real scrape instead of firing N of them.
+const serversCache = new SimpleCache(TTL.SERVERS);
+const sourcesCache = new SimpleCache(TTL.SOURCES);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Utilities
@@ -65,16 +70,6 @@ const cache = {
 
 const randomUA = () =>
     USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
-
-const cacheGet = (store, key) => {
-    const entry = store.get(key);
-    if (!entry) return null;
-    if (Date.now() > entry.expiresAt) { store.delete(key); return null; }
-    return entry.data;
-};
-
-const cacheSet = (store, key, data, ttl) =>
-    store.set(key, { data, expiresAt: Date.now() + ttl });
 
 /**
  * Flattens the servers structure into a single array with category injected.
@@ -221,12 +216,10 @@ const fetchWithMirrorFallback = async (urlBuilder, headersBuilder, label, timeou
 // ─────────────────────────────────────────────────────────────────────────────
 
 const fetchAllServers = async (animeEpisodeId) => {
-    const cacheKey = `servers:${animeEpisodeId}`;
-    const cached = cacheGet(cache.servers, cacheKey);
-    if (cached) {
-        //  console.log("[cache] servers hit:", cacheKey);
-          return cached; }
+    return serversCache.getOrSet(`servers:${animeEpisodeId}`, () => fetchAllServersFresh(animeEpisodeId));
+};
 
+const fetchAllServersFresh = async (animeEpisodeId) => {
     // console.log("[fetchAllServers] calling getEpisodeServers:", animeEpisodeId);
 
     const data = await getEpisodeServers(animeEpisodeId);
@@ -239,9 +232,10 @@ const fetchAllServers = async (animeEpisodeId) => {
     if (!isValidObject && !isValidArray)
         throw new Error(`Unexpected servers response: ${JSON.stringify(data).slice(0, 200)}`);
 
-    const result = { serversMap, nextEpisodeSchedule };
-    cacheSet(cache.servers, cacheKey, result, TTL.SERVERS);
-    return result;
+    // `success: true` here is only so SimpleCache.getOrSet knows this
+    // result is cacheable — callers destructure { serversMap,
+    // nextEpisodeSchedule } and simply ignore the extra key.
+    return { success: true, serversMap, nextEpisodeSchedule };
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -330,21 +324,15 @@ const fetchStreamSources = async (streamPageUrl, realId) => {
     if (!realId) {
         return { success: false, error: "realId missing", data: null };
     }
+    return sourcesCache.getOrSet(`sources:${realId}`, () => fetchStreamSourcesFresh(streamPageUrl, realId));
+};
 
+const fetchStreamSourcesFresh = async (streamPageUrl, realId) => {
     try {
-        const cacheKey = `sources:${realId}`;
-        const cached = cacheGet(cache.sources, cacheKey);
-
-        if (cached) {
-            return { success: true, data: cached };
-        }
-
         const url = `${new URL(streamPageUrl).origin}/stream/getSources?id=${realId}`;
         const headers = sourcesApiHeaders(streamPageUrl);
 
         const { data } = await httpGet(url, headers, 15000);
-
-        cacheSet(cache.sources, cacheKey, data, TTL.SOURCES);
 
         return { success: true, data };
     } catch (err) {

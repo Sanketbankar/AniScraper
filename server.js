@@ -14,10 +14,32 @@ const getSchedule = require("./schedule/schedule");
 const getNextEpisodeSchedule = require("./nextEpisode/nextEpisode");
 const getEpisodeServers = require("./episodeServers/episodeServers");
 const getEpisodeSources = require("./episodeSources/episodeSources");
+const getDirectServers = require("./directServers/resolveDirectServers");
+const getDownloadLinks = require("./downloadLinks/downloadLinks");
 
 
 const cors = require("cors");
+const rateLimit = require("express-rate-limit");
+const helmet = require("helmet");
 const app = express();
+
+// Standard security headers (X-Content-Type-Options, X-Frame-Options,
+// etc.) — previously missing from this server entirely. Disabled
+// contentSecurityPolicy/crossOriginResourcePolicy defaults here since
+// this is a JSON API consumed cross-origin by the Next.js proxy, not an
+// HTML-serving app — helmet's stricter defaults for those two are meant
+// for apps rendering their own pages and would have no benefit (and
+// some risk of unexpected header conflicts) here.
+app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
+
+// Trusts x-forwarded-for from exactly one hop in front of this server —
+// our own Next.js proxy (see /api/scraper/[...path]/route.js), which
+// forwards the real visitor's IP. Without this, the rate limiter below
+// (and req.ip generally) would only ever see the proxy's own outbound
+// connection, bucketing every real visitor under one shared IP instead
+// of individually.
+app.set("trust proxy", 1);
+
 const allowedOrigins = [
   "https://yoanime.me",
   "https://www.yoanime.me",
@@ -37,6 +59,25 @@ app.use(cors({
 
     return callback(new Error("Not allowed by CORS"));
   }
+}));
+
+// In-memory (per warm instance) rate limit — not perfectly accurate
+// across multiple concurrent serverless instances, but a real, previously
+// entirely missing layer of protection: this API has no auth (by design —
+// it's public scrape data, same as what a browser already fetches to
+// render the site), so without ANY rate limit, a script could hit it as
+// as fast as the network allows. Now correctly keyed per real visitor
+// (see trust proxy + the forwarded-IP fix in the Next.js proxy) rather
+// than accidentally bucketing all traffic under this server's own
+// connecting IP. 200 requests/minute per IP comfortably covers real
+// covers real browsing (hovering many cards, switching servers/episodes
+// rapidly) while blocking bulk scripted scraping.
+app.use(rateLimit({
+  windowMs: 60 * 1000,
+  limit: 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many requests — please slow down." },
 }));
 
 app.use((req, res, next) => {
@@ -94,11 +135,19 @@ app.use((req, res, next) => {
 // stale-while-revalidate lets the CDN serve a slightly-stale response
 // instantly while it refreshes in the background, so visitors never wait
 // on a slow scrape just because the cache expired a moment earlier.
+//
+// max-age (in addition to s-maxage) lets the BROWSER's own private cache
+// also serve repeat identical requests within the same freshness window
+// — previously only Vercel's shared/edge cache benefited from this
+// header, so re-fetching the same URL from the same browser (revisiting
+// a page, a tab reload, pagination back to a page already seen) still
+// counted as a fresh edge request every time. Same staleness window
+// already accepted at the CDN layer, just applied to private caching too.
 function cacheControl(maxAgeSeconds, staleSeconds = maxAgeSeconds) {
   return (req, res, next) => {
     res.set(
       "Cache-Control",
-      `public, s-maxage=${maxAgeSeconds}, stale-while-revalidate=${staleSeconds}`
+      `public, max-age=${maxAgeSeconds}, s-maxage=${maxAgeSeconds}, stale-while-revalidate=${staleSeconds}`
     );
     next();
   };
@@ -315,7 +364,64 @@ app.get("/api/episode/servers", cacheControl(900, 300), async (req, res) => {
   }
 });
 
-// Intentionally NOT CDN-cached — episode source/embed URLs can be
+// Intentionally NOT CDN-cached — same reasoning as /api/episode/sources
+// below: Flixcloud/AniKitty URLs are signed/time-limited, and
+// resolveDirectServers.js already has its own short-TTL in-memory cache.
+// Called by the frontend IN PARALLEL with /api/episode/servers and
+// /api/episode/sources (not nested inside either) — so a slow reanime.to
+// or AniKitty never holds up the embed servers or the watch page itself.
+app.get("/api/episode/direct-servers", async (req, res) => {
+  try {
+    const { animeEpisodeId, only } = req.query;
+
+    if (!animeEpisodeId || typeof animeEpisodeId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "animeEpisodeId is required (anime-id/ep-1)"
+      });
+    }
+
+    const result = await getDirectServers(animeEpisodeId, only || null);
+
+    return res.json(result);
+
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+// Intentionally NOT CDN-cached — downloadLinks.js already has its own
+// 10-min in-memory cache, and this scrapes a full external HTML page
+// (anineko.to), which is slower and less predictable than our JSON API
+// integrations. Deliberately NOT called during the watch page's own
+// SSR/initial load anywhere — the frontend only hits this on-demand, the
+// first time someone actually opens the Download tab, so a slow or flaky
+// scrape here can never add to the watch page's own load time.
+app.get("/api/episode/download-links", async (req, res) => {
+  try {
+    const { animeEpisodeId } = req.query;
+
+    if (!animeEpisodeId || typeof animeEpisodeId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "animeEpisodeId is required (anime-id/ep-1)"
+      });
+    }
+
+    const result = await getDownloadLinks(animeEpisodeId);
+
+    return res.json(result);
+
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
 // time-limited tokens from the underlying provider. Caching this response
 // at the edge risks serving an expired/broken video link to many users at
 // once. episodeSources.js already has its own short-TTL in-memory cache
