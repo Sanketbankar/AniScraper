@@ -5,7 +5,9 @@ const { getAnilistIdFromMal } = require("../utils/anilist");
 const { getFlixServers } = require("./flixServers");
 const { resolveAllKittyServers } = require("./kittyServers");
 const { getSenshiServers } = require("./senshiServers");
+const { getAnikuroServers } = require("./anikuroServers");
 const { resolveAllJust4AnimeServers } = require("./just4animeServers");
+const { getAnilightServers } = require("./anilightServers");
 const getEpisodeServers = require("../episodeServers/episodeServers");
 
 // Direct servers (Flixcloud/AniKitty/Senshi/just4anime) used to be
@@ -23,6 +25,16 @@ const getEpisodeServers = require("../episodeServers/episodeServers");
 // (short) expiry upstream, so this cache only smooths rapid re-requests
 // for the same episode, never outliving the signatures.
 const directServersCache = new SimpleCache(3 * 60 * 1000);
+
+// animex.one/Mex REMOVED from this orchestration entirely (was here
+// before this comment) — confirmed via direct testing that
+// pp.animex.one sits behind Cloudflare bot protection requiring a
+// JS-challenge-solved cf_clearance cookie, which a server-side axios
+// call fundamentally cannot obtain. Not a "wrong header" problem, not
+// fixable the way everything else in this file is. animexServers.js
+// itself is left in the repo (fully working animeId-discovery logic,
+// well worth keeping if a future headless-browser-based resolver is
+// ever built) but is no longer imported or called from here.
 
 // Flixcloud and AniKitty are "nice to have" extras, not required for
 // playback (Embed always works without them) — so neither is allowed to
@@ -47,6 +59,11 @@ const DIRECT_BUDGET_MS = 12000;
 // or the validation pass gets cut off before it can actually help.
 const JUST4ANIME_BUDGET_MS = 16000;
 
+// anilight fans out to 3 providers x 2 categories = 6 requests, each
+// with its own 12s per-request timeout inside anilightServers.js —
+// comfortably covered by the same budget just4anime uses.
+const ANILIGHT_BUDGET_MS = 16000;
+
 const withTimeout = (promise, ms, fallback) => {
     let timer;
     const timeoutPromise = new Promise((resolve) => {
@@ -64,6 +81,19 @@ const slugToTitle = (slug) =>
         .filter(Boolean)
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(" ");
+
+// Empty-shape helper — every early-return/only-branch below returns this
+// same shape with just one group possibly populated, so this keeps that
+// consistent instead of retyping all six keys everywhere.
+const emptyGroups = (overrides = {}) => ({
+    flixServers: [],
+    kittyServers: [],
+    senshiServers: [],
+    just4animeServers: [],
+    anikuroServers: [],
+    anilightServers: [],
+    ...overrides,
+});
 
 const _getDirectServers = async (animeEpisodeId, only = null) => {
     try {
@@ -83,7 +113,7 @@ const _getDirectServers = async (animeEpisodeId, only = null) => {
         // second scrape of anikototv.to.
         const embedResult = await getEpisodeServers(animeEpisodeId);
         const malId = embedResult?.data?.malId;
-        if (!malId) return { success: true, data: { flixServers: [], kittyServers: [], senshiServers: [], just4animeServers: [] } };
+        if (!malId) return { success: true, data: emptyGroups() };
 
         let anilistId = null;
         try {
@@ -91,20 +121,20 @@ const _getDirectServers = async (animeEpisodeId, only = null) => {
         } catch {
             // best-effort
         }
-        if (!anilistId) return { success: true, data: { flixServers: [], kittyServers: [], senshiServers: [], just4animeServers: [] } };
+        if (!anilistId) return { success: true, data: emptyGroups() };
 
-        // `only`: resolves just ONE provider group instead of all four.
+        // `only`: resolves just ONE provider group instead of all six.
         // Used for the watch page's own SSR load (only=flix — one clean
         // API call, resolves quickly) AND by the client-side fetch for
-        // each of the other three, called as four SEPARATE requests
-        // instead of one bundled one — so Kitty/Senshi (usually fast)
-        // display the moment THEY resolve, instead of waiting on
-        // just4anime's much heavier ~18-request fan-out to also finish.
-        // Same DIRECT_BUDGET_MS cap either way — this only changes how
-        // many providers a single call waits on, not how long.
+        // each of the others, called as SEPARATE requests instead of one
+        // bundled one — so a fast group can display the moment IT
+        // resolves, instead of waiting on a slower one (just4anime) to
+        // also finish. Same per-group budget either way — this only
+        // changes how many providers a single call waits on, not how
+        // long any individual one gets.
         if (only === "flix") {
             const flixServers = await withTimeout(getFlixServers(anilistId, episodeNumber), DIRECT_BUDGET_MS, []);
-            return { success: true, data: { flixServers, kittyServers: [], senshiServers: [], just4animeServers: [] } };
+            return { success: true, data: emptyGroups({ flixServers }) };
         }
         if (only === "kitty") {
             const kittyServers = await withTimeout(
@@ -112,24 +142,32 @@ const _getDirectServers = async (animeEpisodeId, only = null) => {
                 DIRECT_BUDGET_MS,
                 []
             );
-            return { success: true, data: { flixServers: [], kittyServers, senshiServers: [], just4animeServers: [] } };
+            return { success: true, data: emptyGroups({ kittyServers }) };
         }
         if (only === "senshi") {
             const senshiServers = await withTimeout(getSenshiServers(anilistId, episodeNumber), DIRECT_BUDGET_MS, []);
-            return { success: true, data: { flixServers: [], kittyServers: [], senshiServers, just4animeServers: [] } };
+            return { success: true, data: emptyGroups({ senshiServers }) };
         }
         if (only === "just4anime") {
             const just4animeServers = await withTimeout(resolveAllJust4AnimeServers(malId, episodeNumber), JUST4ANIME_BUDGET_MS, []);
-            return { success: true, data: { flixServers: [], kittyServers: [], senshiServers: [], just4animeServers } };
+            return { success: true, data: emptyGroups({ just4animeServers }) };
+        }
+        if (only === "anikuro") {
+            const anikuroServers = await withTimeout(getAnikuroServers(anilistId, episodeNumber), DIRECT_BUDGET_MS, []);
+            return { success: true, data: emptyGroups({ anikuroServers }) };
+        }
+        if (only === "anilight") {
+            const anilightServers = await withTimeout(getAnilightServers(anilistId, episodeNumber), ANILIGHT_BUDGET_MS, []);
+            return { success: true, data: emptyGroups({ anilightServers }) };
         }
 
-        // Flixcloud, AniKitty, Senshi, and just4anime resolved
-        // CONCURRENTLY (not one after another), each capped at
-        // DIRECT_BUDGET_MS independently — so the worst case here is
-        // max(flix, kitty, senshi, just4anime), not their sum. Only used
-        // as a fallback for callers that still want everything in one
-        // request — the frontend itself no longer calls this shape.
-        const [flixServers, kittyServers, senshiServers, just4animeServers] = await Promise.all([
+        // Flixcloud, AniKitty, Senshi, just4anime, and AniKuro resolved
+        // CONCURRENTLY (not one after another), each capped at its own
+        // budget independently — so the worst case here is max(flix,
+        // kitty, senshi, just4anime, anikuro, anilight), not their sum.
+        // Only used as a fallback for callers that still want everything
+        // in one request — the frontend itself no longer calls this shape.
+        const [flixServers, kittyServers, senshiServers, just4animeServers, anikuroServers, anilightServers] = await Promise.all([
             withTimeout(getFlixServers(anilistId, episodeNumber), DIRECT_BUDGET_MS, []),
             withTimeout(
                 resolveAllKittyServers(anilistId, episodeNumber, slugToTitle(animeId)),
@@ -138,9 +176,11 @@ const _getDirectServers = async (animeEpisodeId, only = null) => {
             ),
             withTimeout(getSenshiServers(anilistId, episodeNumber), DIRECT_BUDGET_MS, []),
             withTimeout(resolveAllJust4AnimeServers(malId, episodeNumber), JUST4ANIME_BUDGET_MS, []),
+            withTimeout(getAnikuroServers(anilistId, episodeNumber), DIRECT_BUDGET_MS, []),
+            withTimeout(getAnilightServers(anilistId, episodeNumber), ANILIGHT_BUDGET_MS, []),
         ]);
 
-        return { success: true, data: { flixServers, kittyServers, senshiServers, just4animeServers } };
+        return { success: true, data: { flixServers, kittyServers, senshiServers, just4animeServers, anikuroServers, anilightServers } };
     } catch (err) {
         return { success: false, message: err.message };
     }
@@ -156,14 +196,20 @@ const getDirectServers = (animeEpisodeId, only = null) => {
         () => _getDirectServers(animeEpisodeId, only),
         // A result where every array is empty usually means malId or
         // anilistId resolution failed upstream (a single missing/failed
-        // lookup cascades into "no Flixcloud, no Kitty, no Senshi, no
-        // just4anime" all at once) — retry that soon rather than
-        // getting stuck on a transient miss for the full 3 minutes a
-        // genuine result (some providers succeeded, some didn't — normal,
-        // reflects real upstream availability) is worth caching for.
+        // lookup cascades into every group coming back empty at once) —
+        // retry that soon rather than getting stuck on a transient miss
+        // for the full 3 minutes a genuine result (some providers
+        // succeeded, some didn't — normal, reflects real upstream
+        // availability) is worth caching for.
         (value) => {
             const d = value?.data;
-            const allEmpty = d && !d.flixServers?.length && !d.kittyServers?.length && !d.senshiServers?.length && !d.just4animeServers?.length;
+            const allEmpty = d
+                && !d.flixServers?.length
+                && !d.kittyServers?.length
+                && !d.senshiServers?.length
+                && !d.just4animeServers?.length
+                && !d.anikuroServers?.length
+                && !d.anilightServers?.length;
             return allEmpty ? 20000 : (3 * 60 * 1000);
         }
     );

@@ -13,11 +13,18 @@
  * shared cache (Redis, Vercel KV, etc).
  */
 
+// Every ~200 additions, sweep the whole store for anything already
+// expired. Cheap relative to how rarely it runs, and bounds how large
+// the store can get between sweeps to roughly "SWEEP_INTERVAL worth of
+// adds" rather than genuinely unbounded.
+const SWEEP_INTERVAL = 200;
+
 class SimpleCache {
   constructor(defaultTtlMs) {
     this.defaultTtlMs = defaultTtlMs;
     this.store = new Map(); // key -> { value, expiresAt }
     this.inFlight = new Map(); // key -> Promise (de-dupes concurrent misses)
+    this.setsSinceSweep = 0;
   }
 
   get(key) {
@@ -30,8 +37,29 @@ class SimpleCache {
     return entry.value;
   }
 
+  // Previously, an entry was only ever removed lazily — when get() got
+  // called again on that EXACT key after it had already expired. Any
+  // cache keyed by something highly unique (an anime+episode+provider
+  // combo, a search query, a slug) rarely gets re-requested identically,
+  // so those entries just sat in the Map forever once past their TTL,
+  // growing the store monotonically for as long as the instance stayed
+  // warm. This actively removes every expired entry, not just the one
+  // being read right now.
+  sweepExpired() {
+    const now = Date.now();
+    for (const [key, entry] of this.store) {
+      if (now > entry.expiresAt) this.store.delete(key);
+    }
+  }
+
   set(key, value, ttlMs = this.defaultTtlMs) {
     this.store.set(key, { value, expiresAt: Date.now() + ttlMs });
+
+    this.setsSinceSweep += 1;
+    if (this.setsSinceSweep >= SWEEP_INTERVAL) {
+      this.setsSinceSweep = 0;
+      this.sweepExpired();
+    }
   }
 
   /**

@@ -16,6 +16,7 @@ const getEpisodeServers = require("./episodeServers/episodeServers");
 const getEpisodeSources = require("./episodeSources/episodeSources");
 const getDirectServers = require("./directServers/resolveDirectServers");
 const getDownloadLinks = require("./downloadLinks/downloadLinks");
+const { handleHlsProxy } = require("./proxy/hlsProxy");
 
 
 const cors = require("cors");
@@ -77,6 +78,24 @@ app.use(rateLimit({
   limit: 200,
   standardHeaders: true,
   legacyHeaders: false,
+  // The HLS proxy gets its own, much more generous limiter below — a
+  // single episode alone is easily 100-250+ segment requests (plus key/
+  // init-chunk fetches, plus quality-switch re-fetches), which this
+  // JSON-API-oriented limit was never sized for.
+  skip: (req) => req.path.startsWith("/api/proxy/"),
+  message: { success: false, message: "Too many requests — please slow down." },
+}));
+
+// Segment/manifest traffic for one actively-playing episode is a LOT of
+// requests in a short window by design (that's just how HLS works) —
+// this exists purely to bound outright abuse (something hammering this
+// open proxy directly), not to constrain normal playback the way the
+// limiter above does for the JSON API.
+app.use("/api/proxy", rateLimit({
+  windowMs: 60 * 1000,
+  limit: 3000,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: { success: false, message: "Too many requests — please slow down." },
 }));
 
@@ -107,6 +126,8 @@ app.use((req, res, next) => {
 // check above, this meaningfully raises the bar against the overwhelming
 // majority of unwanted automated traffic.
 app.use((req, res, next) => {
+  if (req.path.startsWith("/api/proxy/")) return next(); // see proxy/hlsProxy.js — hit directly by the browser's hls.js, which can't attach this header
+
   const provided = req.headers["x-internal-secret"];
   const expected = process.env.INTERNAL_API_SECRET;
 
@@ -432,6 +453,15 @@ app.get('/api/episode/sources', async (req, res) => {
   const result = await getEpisodeSources(animeEpisodeId, server || null, category || null);
   res.json(result);
 });
+
+// Our own HLS proxy — replaces reliance on nekowatch.xyz's third-party
+// proxy for every non-preProxied source (Nekowatch direct-group,
+// animepower via AniKuro, animex/Mex). See proxy/hlsProxy.js for the
+// manifest-rewriting logic that makes this actually work end-to-end
+// (not just the top-level manifest fetch). No cacheControl() here on
+// purpose — the handler itself sets its own Cache-Control per response
+// type (no-store for manifests, a real cache window for segments).
+app.get("/api/proxy/hls", handleHlsProxy);
 
 if (process.env.NODE_ENV !== "production") {
   app.listen(PORT, () => {

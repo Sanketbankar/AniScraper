@@ -41,6 +41,59 @@ const fetchDownloadPage = async (path) => {
     return html;
 };
 
+// These mirror links (otakuhg.site, playmogo.com, and whatever else
+// anineko.to happens to list) are third-party pages that go dead, get
+// rate-limited, or start showing a "Downloads disabled" page independent
+// of anineko.to's own listing still showing them — the scraped page
+// being correct doesn't mean the LINK still is. This confirms each one
+// actually opens to a real page before it's ever shown on the frontend.
+//
+// A HEAD request first (cheap — no body), falling back to a small
+// ranged GET for any mirror that rejects HEAD outright (some of these
+// sites do). Deliberately shallow: this confirms the page loads (a real
+// 2xx/3xx, not a dead link), not that the specific wording on the page
+// says "ready to download" — mirror sites all phrase that differently,
+// and trying to content-sniff every possible variant would be far more
+// fragile than just confirming the link itself still resolves.
+async function isLinkReachable(url) {
+    try {
+        const res = await axios.head(url, {
+            headers: HEADERS,
+            timeout: 5000,
+            validateStatus: (status) => status >= 200 && status < 400,
+        });
+        return res.status >= 200 && res.status < 400;
+    } catch {
+        try {
+            const res = await axios.get(url, {
+                headers: { ...HEADERS, Range: "bytes=0-500" },
+                timeout: 5000,
+                validateStatus: (status) => (status >= 200 && status < 400) || status === 206,
+            });
+            return res.status < 400;
+        } catch {
+            return false;
+        }
+    }
+}
+
+// Checks every link across every category CONCURRENTLY (not category by
+// category, not link by link) — validating, say, 20 links total costs
+// roughly the same wall-clock time as validating one. Categories that
+// end up with zero surviving links are dropped entirely rather than
+// shown as an empty tab.
+async function filterReachableCategories(categories) {
+    const allLinks = categories.flatMap((cat) => cat.links);
+    if (allLinks.length === 0) return categories;
+
+    const results = await Promise.all(allLinks.map((link) => isLinkReachable(link.url)));
+    const reachableByUrl = new Map(allLinks.map((link, i) => [link.url, results[i]]));
+
+    return categories
+        .map((cat) => ({ ...cat, links: cat.links.filter((link) => reachableByUrl.get(link.url)) }))
+        .filter((cat) => cat.links.length > 0);
+}
+
 // anineko.to renders EVERY tab's download links into the page at once —
 // `.nv-download-group[data-nv-download-group="X"]` exists for every tab
 // regardless of which one currently has `is-active`; that class only
@@ -122,7 +175,29 @@ const _getDownloadLinks = async (animeEpisodeId) => {
             console.info(`[downloadLinks] ${animeEpisodeId}: no download categories found (anineko.to may not have this anime/episode)`);
         }
 
-        return { success: true, data: { categories } };
+        // Validate every link is actually reachable AFTER all scraping/
+        // fallback attempts above are done — no point spending time
+        // checking links from an attempt we're about to discard anyway.
+        //
+        // Capped at a hard deadline — without this, even ONE slow or
+        // hanging mirror link (up to 10s: 5s HEAD + 5s GET fallback) held
+        // up the entire response, stacked on top of the scrape's own 12s
+        // timeout above. That's a genuinely long, unbounded wait that can
+        // feel stuck on "Loading download links..." with no feedback.
+        // Falling back to the unvalidated categories if this doesn't
+        // finish in time — showing links that might include one dead one
+        // is a better outcome than showing nothing at all.
+        const reachableCategories = await Promise.race([
+            filterReachableCategories(categories),
+            new Promise((resolve) => setTimeout(() => resolve(categories), 6000)),
+        ]);
+        if (reachableCategories.length < categories.length) {
+            const droppedCount = categories.reduce((sum, c) => sum + c.links.length, 0)
+                - reachableCategories.reduce((sum, c) => sum + c.links.length, 0);
+            console.info(`[downloadLinks] ${animeEpisodeId}: dropped ${droppedCount} dead/unreachable link(s)`);
+        }
+
+        return { success: true, data: { categories: reachableCategories } };
     } catch (err) {
         console.warn(`[downloadLinks] ${animeEpisodeId} unexpected failure:`, err.message);
         return { success: false, message: err.message };

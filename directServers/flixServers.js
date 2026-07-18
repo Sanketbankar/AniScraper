@@ -1,12 +1,17 @@
 "use strict";
 
 const axios = require("axios");
+const { createRateLimitGuard } = require("../utils/rateLimitGuard");
 
 const HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/137.0.0.0 Safari/537.36",
     Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 };
+
+// Defensive coverage, same reasoning as every other provider group —
+// see utils/rateLimitGuard.js.
+const flixGuard = createRateLimitGuard("flix");
 
 // Flixcloud (reanime.to) — needs an AniList id (resolved from the MAL id
 // the embed-servers scrape already has). Kept OUT of the embed servers
@@ -23,11 +28,18 @@ const getFlixServers = async (anilistId, episodeNumber) => {
     const flixServers = [];
     if (!anilistId) return flixServers;
 
+    if (flixGuard.isLimited()) {
+        console.warn(`[flix] still rate limited (${flixGuard.remainingSeconds()}s remaining) — skipping reanime.to entirely for anilistId=${anilistId}`);
+        return flixServers;
+    }
+
     try {
         const { data } = await axios.get(
             `https://reanime.to/api/flix/${anilistId}/${episodeNumber}`,
             { headers: HEADERS, timeout: 12000 }
         );
+
+        if (flixGuard.checkResponse(data, `anilistId=${anilistId}`)) return flixServers;
 
         if (data?.success && Array.isArray(data.servers)) {
             data.servers.forEach((s) => {
@@ -66,11 +78,15 @@ const getFlixServers = async (anilistId, episodeNumber) => {
                 });
             });
         }
-    } catch {
-        // flixcloud is best-effort — no anilist match, or reanime.to
-        // down/rate-limited, just means an empty flixServers array
+    } catch (err) {
+        console.warn(`[flix] anilistId=${anilistId} ep=${episodeNumber} failed:`, err?.response?.status ?? err.code ?? err.message);
     }
 
+    // No playability validation here on purpose — Flix entries are full
+    // third-party iframe player PAGES (isHls: false), not raw HLS
+    // streams, and they're deliberately shown in the Direct tab
+    // regardless. Wired in as soon as reanime.to responds; no extra
+    // round-trip added on top.
     return flixServers;
 };
 

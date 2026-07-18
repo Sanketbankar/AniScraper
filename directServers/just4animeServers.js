@@ -2,8 +2,17 @@
 
 const axios = require("axios");
 const { filterPlayable } = require("../utils/validateStream");
+const { createRateLimitGuard } = require("../utils/rateLimitGuard");
+const { httpAgent, httpsAgent } = require("../utils/httpAgents");
 
 const J4A_BASE = "https://api.just4anime.online";
+
+// See utils/rateLimitGuard.js and animexServers.js for the original
+// confirmed case this pattern is built from. just4anime.online is
+// completely separate infrastructure from anikuro.ru/animex.one, so its
+// own guard is tracked independently — if this one trips, it has
+// nothing to do with whether those two are also currently limited.
+const j4aGuard = createRateLimitGuard("just4anime");
 
 // Discovery step — confirmed URL: /api/v1/meta/availability/{malId}/servers.
 // Returns which of just4anime's providers actually have this anime
@@ -17,7 +26,8 @@ const J4A_BASE = "https://api.just4anime.online";
 // in the failure case; the common case (succeeds first try) is
 // unchanged.
 const fetchDiscovery = async (malId, timeout) => {
-    const { data } = await axios.get(`${J4A_BASE}/api/v1/meta/availability/${malId}/servers`, { timeout });
+    const { data } = await axios.get(`${J4A_BASE}/api/v1/meta/availability/${malId}/servers`, { timeout, httpAgent, httpsAgent });
+    if (j4aGuard.checkResponse(data, `discovery, malId=${malId}`)) return [];
     if (!data?.success) return [];
     return Array.isArray(data?.data?.servers) ? data.data.servers : [];
 };
@@ -63,8 +73,11 @@ const resolveJust4AnimeServer = async (malId, providerCode, displayName, episode
         const { data } = await axios.get(`${J4A_BASE}/api/v1/meta/sources/${malId}`, {
             params: { provider: providerCode, num: episodeNumber, type },
             timeout: 4500,
+            httpAgent,
+            httpsAgent,
         });
 
+        if (j4aGuard.checkResponse(data, `sources, provider=${providerCode} (${category}), malId=${malId}`)) return null;
         if (!data?.success) return null;
         const source = data?.data?.sources?.[0];
         if (!source?.url) return null;
@@ -93,25 +106,45 @@ const resolveJust4AnimeServer = async (malId, providerCode, displayName, episode
 const resolveAllJust4AnimeServers = async (malId, episodeNumber) => {
     if (!malId) return [];
 
+    if (j4aGuard.isLimited()) {
+        console.warn(`[just4anime] still rate limited (${j4aGuard.remainingSeconds()}s remaining) — skipping just4anime.online entirely for malId=${malId}`);
+        return [];
+    }
+
     const servers = await discoverJust4AnimeServers(malId);
     if (servers.length === 0) return [];
 
-    const jobs = [];
+    const tasks = [];
     for (const server of servers) {
         if (!server?.code || !Array.isArray(server.types) || !server.hasEpisode) continue;
 
         const subType = bestSubType(server.types);
-        if (subType) jobs.push(resolveJust4AnimeServer(malId, server.code, server.displayName, episodeNumber, subType, "sub"));
+        if (subType) tasks.push(() => resolveJust4AnimeServer(malId, server.code, server.displayName, episodeNumber, subType, "sub"));
 
         if (server.types.includes("dub")) {
-            jobs.push(resolveJust4AnimeServer(malId, server.code, server.displayName, episodeNumber, "dub", "dub"));
+            tasks.push(() => resolveJust4AnimeServer(malId, server.code, server.displayName, episodeNumber, "dub", "dub"));
         }
     }
 
-    const settled = await Promise.allSettled(jobs);
-    const candidates = settled
-        .filter((r) => r.status === "fulfilled" && r.value)
-        .map((r) => r.value);
+    // Concurrency-limited instead of firing every provider at once — up
+    // to 9 providers x 2 categories = 18 simultaneous requests per
+    // episode view was very plausibly what tripped just4anime's own
+    // rate limit in the first place, same reasoning as animex's fix.
+    // Stops early the moment the circuit breaker trips mid-run.
+    const CONCURRENCY = 4;
+    const candidates = [];
+    let nextIndex = 0;
+
+    const worker = async () => {
+        while (nextIndex < tasks.length) {
+            if (j4aGuard.isLimited()) return; // tripped by another worker mid-run — stop immediately
+            const task = tasks[nextIndex++];
+            const result = await task();
+            if (result) candidates.push(result);
+        }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
 
     // just4anime reporting a provider "returned a stream" only confirms
     // ITS OWN API call worked — the resulting URL can still be dead/
@@ -119,7 +152,7 @@ const resolveAllJust4AnimeServers = async (malId, episodeNumber) => {
     // one at a time.
     const results = await filterPlayable(candidates);
 
-    console.log(`[just4anime] malId=${malId} ep=${episodeNumber}: ${results.length}/${jobs.length} providers returned a playable stream (${candidates.length} reported success)`);
+    console.log(`[just4anime] malId=${malId} ep=${episodeNumber}: ${results.length}/${tasks.length} providers returned a playable stream (${candidates.length} reported success)`);
     return results;
 };
 

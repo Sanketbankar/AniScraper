@@ -3,10 +3,19 @@
 const axios = require("axios");
 const { SimpleCache } = require("../utils/simpleCache");
 const { filterPlayable } = require("../utils/validateStream");
+const { createRateLimitGuard } = require("../utils/rateLimitGuard");
+const { httpAgent, httpsAgent } = require("../utils/httpAgents");
 
 // Short TTL — AniKitty's `file` is a signed URL with ~10 min expiry.
 // This cache only smooths rapid re-clicks; it must never outlive the signature.
 const kittyCache = new SimpleCache(2 * 60 * 1000);
+
+// Defensive coverage, same reasoning as every other provider group —
+// see utils/rateLimitGuard.js. Not yet confirmed AniKitty actually
+// rate-limits like this, but there's no cost to checking, and it's the
+// difference between a clear log line and another silent mystery if it
+// ever does.
+const kittyGuard = createRateLimitGuard("kitty");
 
 const KITTY_BASE = "https://anikitty.moe";
 const KITTY_ORIGIN = "https://anikitty.moe";
@@ -84,7 +93,8 @@ const _resolveKitty = async (anilistId, episode, audio, providerName, title) => 
     const url = `${KITTY_BASE}/api/kitty/stream?${params.toString()}`;
 
     try {
-        const { data } = await axios.get(url, { headers: HEADERS, timeout: 12000 });
+        const { data } = await axios.get(url, { headers: HEADERS, timeout: 12000, httpAgent, httpsAgent });
+        if (kittyGuard.checkResponse(data, `${providerName} (${audio})`)) return { success: false, message: "Rate limited" };
         if (!data?.file) {
             console.warn(`[kitty] ${providerName} (${audio}): no file in response`, JSON.stringify(data).slice(0, 200));
             return { success: false, message: "No file in response" };
@@ -137,6 +147,11 @@ const _resolveKitty = async (anilistId, episode, audio, providerName, title) => 
 //    already works: resolved once server-side, handed over ready to play).
 const resolveAllKittyServers = async (anilistId, episode, title) => {
     if (!anilistId) return [];
+
+    if (kittyGuard.isLimited()) {
+        console.warn(`[kitty] still rate limited (${kittyGuard.remainingSeconds()}s remaining) — skipping anikitty.moe entirely for anilistId=${anilistId}`);
+        return [];
+    }
 
     const jobs = [];
     for (const provider of KITTY_PROVIDERS) {
