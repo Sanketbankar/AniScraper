@@ -172,7 +172,7 @@ const getAnikuroServers = async (anilistId, episodeNumber) => {
     if (!anilistId) return [];
 
     if (anikuroGuard.isLimited()) {
-        console.warn(`[anikuro] still rate limited (${anikuroGuard.remainingSeconds()}s remaining) — skipping anikuro.ru entirely for anilistId=${anilistId}`);
+        if (anikuroGuard.shouldLogStillLimited()) console.warn(`[anikuro] still rate limited (${anikuroGuard.remainingSeconds()}s remaining) — skipping anikuro.ru entirely for anilistId=${anilistId}`);
         return [];
     }
 

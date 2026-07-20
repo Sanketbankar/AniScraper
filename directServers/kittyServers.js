@@ -6,9 +6,12 @@ const { filterPlayable } = require("../utils/validateStream");
 const { createRateLimitGuard } = require("../utils/rateLimitGuard");
 const { httpAgent, httpsAgent } = require("../utils/httpAgents");
 
-// Short TTL — AniKitty's `file` is a signed URL with ~10 min expiry.
-// This cache only smooths rapid re-clicks; it must never outlive the signature.
-const kittyCache = new SimpleCache(2 * 60 * 1000);
+// Extended from 2 to 6 minutes — matches resolveDirectServers.js's own
+// outer cache, still safely below AniKitty's ~10min signed URL expiry
+// with real margin. See resolveDirectServers.js for why: cuts external
+// API call volume (the billed unit), not just re-fetch frequency for
+// its own sake.
+const kittyCache = new SimpleCache(6 * 60 * 1000);
 
 // Defensive coverage, same reasoning as every other provider group —
 // see utils/rateLimitGuard.js. Not yet confirmed AniKitty actually
@@ -96,8 +99,7 @@ const _resolveKitty = async (anilistId, episode, audio, providerName, title) => 
         const { data } = await axios.get(url, { headers: HEADERS, timeout: 12000, httpAgent, httpsAgent });
         if (kittyGuard.checkResponse(data, `${providerName} (${audio})`)) return { success: false, message: "Rate limited" };
         if (!data?.file) {
-            console.warn(`[kitty] ${providerName} (${audio}): no file in response`, JSON.stringify(data).slice(0, 200));
-            return { success: false, message: "No file in response" };
+            return { success: false, message: "no file in response" };
         }
 
         const subtitles = Array.isArray(data.tracks)
@@ -134,8 +136,7 @@ const _resolveKitty = async (anilistId, episode, audio, providerName, title) => 
             },
         };
     } catch (err) {
-        console.warn(`[kitty] ${providerName} (${audio}) failed:`, err?.response?.status ?? err.code ?? err.message);
-        return { success: false, message: err.message };
+        return { success: false, message: String(err?.response?.status ?? err.code ?? err.message) };
     }
 };
 
@@ -149,7 +150,7 @@ const resolveAllKittyServers = async (anilistId, episode, title) => {
     if (!anilistId) return [];
 
     if (kittyGuard.isLimited()) {
-        console.warn(`[kitty] still rate limited (${kittyGuard.remainingSeconds()}s remaining) — skipping anikitty.moe entirely for anilistId=${anilistId}`);
+        if (kittyGuard.shouldLogStillLimited()) console.warn(`[kitty] still rate limited (${kittyGuard.remainingSeconds()}s remaining) — skipping anikitty.moe entirely for anilistId=${anilistId}`);
         return [];
     }
 
@@ -170,7 +171,24 @@ const resolveAllKittyServers = async (anilistId, episode, title) => {
     // candidates costs about the same as checking one.
     const results = await filterPlayable(candidates);
 
-    console.log(`[kitty] anilistId=${anilistId} ep=${episode}: ${results.length}/${jobs.length} providers returned a playable stream (${candidates.length} reported success)`);
+    // One aggregated line instead of one console.warn per failed
+    // provider — with up to 12 provider/category combos, that was up to
+    // 12 log lines for a single episode load, and observability events
+    // are billed per line. Counting occurrences keeps this genuinely
+    // diagnostic (still shows exactly what's failing and how often)
+    // without the per-request volume.
+    const failureCounts = {};
+    for (const r of settled) {
+        if (r.status === "fulfilled" && !r.value?.success) {
+            const reason = r.value?.message || "unknown";
+            failureCounts[reason] = (failureCounts[reason] || 0) + 1;
+        } else if (r.status === "rejected") {
+            failureCounts["unhandled"] = (failureCounts["unhandled"] || 0) + 1;
+        }
+    }
+    const failureSummary = Object.entries(failureCounts).map(([reason, count]) => `${reason}x${count}`).join(", ");
+
+    console.log(`[kitty] anilistId=${anilistId} ep=${episode}: ${results.length}/${jobs.length} playable (${candidates.length} reported success)${failureSummary ? ` — failures: ${failureSummary}` : ""}`);
     return results;
 };
 

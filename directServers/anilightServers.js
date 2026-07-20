@@ -8,7 +8,7 @@ const { httpAgent, httpsAgent } = require("../utils/httpAgents");
 
 const ANILIGHT_BASE = "https://api.anilight.live";
 const ANILIGHT_REFERER = "https://anilight.live/";
-const ANILIGHT_TTL_MS = 2 * 60 * 1000;
+const ANILIGHT_TTL_MS = 6 * 60 * 1000; // matches resolveDirectServers.js's outer cache — see that file for why
 const anilightCache = new SimpleCache(ANILIGHT_TTL_MS);
 
 // One guard shared across all three anilight providers (misa/misora/
@@ -81,8 +81,7 @@ const fetchAnilightProvider = async (providerId, anilistId, episodeNumber, categ
             preProxied: true,
         }));
     } catch (err) {
-        console.warn(`[anilight] ${providerId} (${category}) failed for anilistId=${anilistId}:`, err?.response?.status ?? err.code ?? err.message);
-        return [];
+        return { error: String(err?.response?.status ?? err.code ?? err.message) };
     }
 };
 
@@ -115,7 +114,7 @@ const fetchAnilightServers = async (anilistId, episode) => {
     if (ANILIGHT_DISABLED) return [];
 
     if (anilightGuard.isLimited()) {
-        console.warn(`[anilight] still rate limited (${anilightGuard.remainingSeconds()}s remaining) — skipping anilight.live entirely for anilistId=${anilistId}`);
+        if (anilightGuard.shouldLogStillLimited()) console.warn(`[anilight] still rate limited (${anilightGuard.remainingSeconds()}s remaining) — skipping anilight.live entirely for anilistId=${anilistId}`);
         return [];
     }
 
@@ -126,7 +125,24 @@ const fetchAnilightServers = async (anilistId, episode) => {
     }
 
     const settled = await Promise.allSettled(jobs);
-    const servers = settled.filter((r) => r.status === "fulfilled").flatMap((r) => r.value);
+    const servers = settled
+        .filter((r) => r.status === "fulfilled" && Array.isArray(r.value))
+        .flatMap((r) => r.value);
+
+    // One aggregated line instead of one console.warn per failed
+    // provider/category combo (up to 6 for anilight) — see kittyServers.js
+    // for the same reasoning: observability events are billed per line,
+    // and per-provider logging was the actual volume driver.
+    const failureCounts = {};
+    for (const r of settled) {
+        if (r.status === "fulfilled" && r.value?.error) {
+            failureCounts[r.value.error] = (failureCounts[r.value.error] || 0) + 1;
+        } else if (r.status === "rejected") {
+            failureCounts["unhandled"] = (failureCounts["unhandled"] || 0) + 1;
+        }
+    }
+    const failureSummary = Object.entries(failureCounts).map(([reason, count]) => `${reason}x${count}`).join(", ");
+    if (failureSummary) console.warn(`[anilight] anilistId=${anilistId} ep=${episode}: failures — ${failureSummary}`);
 
     // Same cross-provider dedup as animexServers.js/anikuroServers.js —
     // misa/misora/light are three separate providers, but if any two

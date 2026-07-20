@@ -247,7 +247,7 @@ const resolveAllAnimexServers = async (anilistId, episodeNumber, title) => {
     if (ANIMEX_DISABLED) return [];
 
     if (animexGuard.isLimited()) {
-        console.warn(`[animex] still rate limited (${animexGuard.remainingSeconds()}s remaining) — skipping animex.one entirely for anilistId=${anilistId}`);
+        if (animexGuard.shouldLogStillLimited()) console.warn(`[animex] still rate limited (${animexGuard.remainingSeconds()}s remaining) — skipping animex.one entirely for anilistId=${anilistId}`);
         return [];
     }
 

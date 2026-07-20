@@ -32,7 +32,7 @@ const getSenshiServers = async (anilistId, episodeNumber) => {
     if (!anilistId) return servers;
 
     if (senshiGuard.isLimited()) {
-        console.warn(`[senshi] still rate limited (${senshiGuard.remainingSeconds()}s remaining) — skipping anikuro.ru entirely for anilistId=${anilistId}`);
+        if (senshiGuard.shouldLogStillLimited()) console.warn(`[senshi] still rate limited (${senshiGuard.remainingSeconds()}s remaining) — skipping anikuro.ru entirely for anilistId=${anilistId}`);
         return servers;
     }
 

@@ -94,8 +94,7 @@ const resolveJust4AnimeServer = async (malId, providerCode, displayName, episode
                 : [],
         };
     } catch (err) {
-        console.warn(`[just4anime] ${providerCode} (${category}) failed:`, err?.response?.status ?? err.code ?? err.message);
-        return null;
+        return { error: String(err?.response?.status ?? err.code ?? err.message) };
     }
 };
 
@@ -107,7 +106,7 @@ const resolveAllJust4AnimeServers = async (malId, episodeNumber) => {
     if (!malId) return [];
 
     if (j4aGuard.isLimited()) {
-        console.warn(`[just4anime] still rate limited (${j4aGuard.remainingSeconds()}s remaining) — skipping just4anime.online entirely for malId=${malId}`);
+        if (j4aGuard.shouldLogStillLimited()) console.warn(`[just4anime] still rate limited (${j4aGuard.remainingSeconds()}s remaining) — skipping just4anime.online entirely for malId=${malId}`);
         return [];
     }
 
@@ -133,6 +132,7 @@ const resolveAllJust4AnimeServers = async (malId, episodeNumber) => {
     // Stops early the moment the circuit breaker trips mid-run.
     const CONCURRENCY = 4;
     const candidates = [];
+    const failureCounts = {};
     let nextIndex = 0;
 
     const worker = async () => {
@@ -140,7 +140,11 @@ const resolveAllJust4AnimeServers = async (malId, episodeNumber) => {
             if (j4aGuard.isLimited()) return; // tripped by another worker mid-run — stop immediately
             const task = tasks[nextIndex++];
             const result = await task();
-            if (result) candidates.push(result);
+            if (result?.error) {
+                failureCounts[result.error] = (failureCounts[result.error] || 0) + 1;
+            } else if (result) {
+                candidates.push(result);
+            }
         }
     };
 
@@ -152,7 +156,11 @@ const resolveAllJust4AnimeServers = async (malId, episodeNumber) => {
     // one at a time.
     const results = await filterPlayable(candidates);
 
-    console.log(`[just4anime] malId=${malId} ep=${episodeNumber}: ${results.length}/${tasks.length} providers returned a playable stream (${candidates.length} reported success)`);
+    // Failure counts folded into the existing summary line instead of
+    // their own console.warn per provider — up to 18 requests per
+    // episode view previously meant up to 18 separate log lines here.
+    const failureSummary = Object.entries(failureCounts).map(([reason, count]) => `${reason}x${count}`).join(", ");
+    console.log(`[just4anime] malId=${malId} ep=${episodeNumber}: ${results.length}/${tasks.length} playable (${candidates.length} reported success)${failureSummary ? ` — failures: ${failureSummary}` : ""}`);
     return results;
 };
 

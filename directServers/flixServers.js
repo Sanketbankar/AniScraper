@@ -29,7 +29,7 @@ const getFlixServers = async (anilistId, episodeNumber) => {
     if (!anilistId) return flixServers;
 
     if (flixGuard.isLimited()) {
-        console.warn(`[flix] still rate limited (${flixGuard.remainingSeconds()}s remaining) — skipping reanime.to entirely for anilistId=${anilistId}`);
+        if (flixGuard.shouldLogStillLimited()) console.warn(`[flix] still rate limited (${flixGuard.remainingSeconds()}s remaining) — skipping reanime.to entirely for anilistId=${anilistId}`);
         return flixServers;
     }
 

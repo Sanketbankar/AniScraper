@@ -18,6 +18,7 @@
  */
 function createRateLimitGuard(serviceName) {
     let limitedUntil = 0;
+    let lastStillLimitedLogAt = 0;
 
     function isLimited() {
         return Date.now() < limitedUntil;
@@ -25,6 +26,21 @@ function createRateLimitGuard(serviceName) {
 
     function remainingSeconds() {
         return Math.max(0, Math.ceil((limitedUntil - Date.now()) / 1000));
+    }
+
+    // Every request that arrives during an active lockout was logging
+    // its own "still rate limited" line — for a lockout as long as
+    // animex's confirmed ~19 minutes, under real traffic that's easily
+    // dozens of identical lines saying nothing new. This throttles
+    // those repeats to at most once every 2 minutes; the ORIGINAL
+    // detection in checkResponse below (the moment a lockout starts)
+    // always logs immediately regardless — that's the actual new
+    // information, this is just the "yes, still true" restating.
+    function shouldLogStillLimited() {
+        const now = Date.now();
+        if (now - lastStillLimitedLogAt < 2 * 60 * 1000) return false;
+        lastStillLimitedLogAt = now;
+        return true;
     }
 
     // Returns true (and records the lockout) if `data` looks like a
@@ -48,7 +64,7 @@ function createRateLimitGuard(serviceName) {
         return true;
     }
 
-    return { isLimited, remainingSeconds, checkResponse };
+    return { isLimited, remainingSeconds, checkResponse, shouldLogStillLimited };
 }
 
 module.exports = { createRateLimitGuard };

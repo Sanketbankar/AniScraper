@@ -21,10 +21,19 @@ const getEpisodeServers = require("../episodeServers/episodeServers");
 // in parallel with /api/episode/sources (embed) instead of nesting one
 // inside the other — same pattern already used for Nekowatch (hlsServers).
 //
-// Short TTL — Flixcloud/AniKitty streams are signed URLs with their own
-// (short) expiry upstream, so this cache only smooths rapid re-requests
-// for the same episode, never outliving the signatures.
-const directServersCache = new SimpleCache(3 * 60 * 1000);
+// Extended from 3 to 6 minutes — this directly cuts how often the full
+// provider fan-out (Kitty's 12 external calls, just4anime's 18, etc.)
+// gets re-triggered for the same popular anime/episode by different
+// users, which is the actual unit Vercel bills as Observability Events
+// (every external API call counts as its own event, confirmed via
+// Vercel's own docs — not primarily about console.log volume, which
+// was the wrong mental model this was originally sized against).
+// Capped here, not longer: Kitty's own signed URLs expire in ~10
+// minutes upstream (see kittyServers.js) — this cache holds the
+// already-resolved results including those URLs, so it can't safely
+// outlive that without risking a stale, dead link being served from
+// cache. 6 minutes keeps real margin below that ceiling.
+const directServersCache = new SimpleCache(6 * 60 * 1000);
 
 // animex.one/Mex REMOVED from this orchestration entirely (was here
 // before this comment) — confirmed via direct testing that
@@ -198,7 +207,7 @@ const getDirectServers = (animeEpisodeId, only = null) => {
         // anilistId resolution failed upstream (a single missing/failed
         // lookup cascades into every group coming back empty at once) —
         // retry that soon rather than getting stuck on a transient miss
-        // for the full 3 minutes a genuine result (some providers
+        // for the full 6 minutes a genuine result (some providers
         // succeeded, some didn't — normal, reflects real upstream
         // availability) is worth caching for.
         (value) => {
@@ -210,7 +219,7 @@ const getDirectServers = (animeEpisodeId, only = null) => {
                 && !d.just4animeServers?.length
                 && !d.anikuroServers?.length
                 && !d.anilightServers?.length;
-            return allEmpty ? 20000 : (3 * 60 * 1000);
+            return allEmpty ? 20000 : (6 * 60 * 1000);
         }
     );
 };
