@@ -1,5 +1,9 @@
 # AniScraper
 
+[![GitHub Pages](https://github.com/Sanketbankar/AniScraper/actions/workflows/pages.yml/badge.svg)](https://github.com/Sanketbankar/AniScraper/actions/workflows/pages.yml)
+
+**Project website:** https://sanketbankar.github.io/AniScraper/
+
 A Node.js and Express-based anime scraping API. AniScraper collects anime metadata, episode information, schedules, streaming-server details, and download links from its configured upstream sources, then exposes the results through JSON endpoints.
 
 > **Note:** This project is an API server, not an npm package. It is designed to be deployed as a Node.js service (the repository includes Vercel configuration).
